@@ -749,7 +749,7 @@ def process_full_analysis_video(
         for p in tracking_result.points:
             tracking_points_by_frame[p.frame_idx] = p
             if p.confidence > 0:
-                all_tracking_points.append((p.x, p.y))
+                all_tracking_points.append((int(p.x), int(p.y)))
     
     # Initialize video writer
     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
@@ -791,7 +791,7 @@ def process_full_analysis_video(
                 if f_idx in tracking_points_by_frame:
                     p = tracking_points_by_frame[f_idx]
                     if p.confidence > 0:
-                        trail_points.append((p.x, p.y))
+                        trail_points.append((int(p.x), int(p.y)))
             
             # Draw the golden barbell path line
             if len(trail_points) >= 2:
