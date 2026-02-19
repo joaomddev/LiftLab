@@ -285,7 +285,7 @@ def draw_watermark(
     config: OverlayConfig
 ) -> np.ndarray:
     """
-    Draw Athlifyr watermark on the bottom left corner.
+    Draw Athlifyr watermark on the bottom RIGHT corner.
     
     Args:
         frame: Video frame to draw on
@@ -305,10 +305,10 @@ def draw_watermark(
     # Get text size
     (text_w, text_h), baseline = cv2.getTextSize(text, font, font_scale, thickness)
     
-    # Position at bottom left with margin
+    # Position at bottom RIGHT with margin
     h, w = frame.shape[:2]
     margin = 15
-    x_pos = margin
+    x_pos = w - text_w - margin  # Right side
     y_pos = h - margin
     
     # Create overlay for semi-transparent effect

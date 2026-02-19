@@ -199,13 +199,14 @@ def render_output_video(
     # Determine output FPS
     output_fps = metadata.output_fps or video_info.fps
     
-    # Initialize renderer
+    # Initialize renderer - only line, no text overlays
     renderer = VideoRenderer(
         overlay_type=metadata.overlay,
         config=OverlayConfig(
-            show_frame_info=True,
+            show_frame_info=False,  # No frame/time text
             show_bbox=False,
-            trail_fade=True
+            trail_fade=True,
+            show_watermark=True  # Athlifyr watermark on bottom right
         )
     )
     
