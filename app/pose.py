@@ -748,7 +748,7 @@ def process_full_analysis_video(
     if tracking_result and tracking_result.points:
         for p in tracking_result.points:
             tracking_points_by_frame[p.frame_idx] = p
-            if p.valid:
+            if p.confidence > 0:
                 all_tracking_points.append((p.x, p.y))
     
     # Initialize video writer
@@ -790,7 +790,7 @@ def process_full_analysis_video(
             for f_idx in range(start_frame, current_frame_idx + 1):
                 if f_idx in tracking_points_by_frame:
                     p = tracking_points_by_frame[f_idx]
-                    if p.valid:
+                    if p.confidence > 0:
                         trail_points.append((p.x, p.y))
             
             # Draw the golden barbell path line
