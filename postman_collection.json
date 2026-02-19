@@ -483,6 +483,128 @@
             "description": "Tracking com auto-deteção no Railway. Clica em qualquer parte do peso!"
           },
           "response": []
+        },
+        {
+          "name": "🔥 FULL Analysis - Track + Pose (Railway)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "video",
+                  "type": "file",
+                  "src": "",
+                  "description": "Seleciona o ficheiro de vídeo"
+                },
+                {
+                  "key": "seed_x",
+                  "value": "300",
+                  "type": "text",
+                  "description": "Coordenada X onde clicaste no peso"
+                },
+                {
+                  "key": "seed_y",
+                  "value": "200",
+                  "type": "text",
+                  "description": "Coordenada Y onde clicaste no peso"
+                },
+                {
+                  "key": "seed_frame",
+                  "value": "0",
+                  "type": "text",
+                  "description": "Frame onde o ponto foi selecionado"
+                },
+                {
+                  "key": "show_angles",
+                  "value": "true",
+                  "type": "text",
+                  "description": "Mostrar ângulos no vídeo (true/false)"
+                },
+                {
+                  "key": "max_duration_sec",
+                  "value": "60",
+                  "type": "text",
+                  "description": "Duração máxima do vídeo (segundos)"
+                },
+                {
+                  "key": "auto_detect",
+                  "value": "true",
+                  "type": "text",
+                  "description": "Detectar automaticamente o centro do disco"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/track/full",
+              "host": ["{{railway_url}}"],
+              "path": ["track", "full"]
+            },
+            "description": "🔥 ANÁLISE COMPLETA 2-em-1! Combina:\n- Linha dourada do caminho da barra\n- Esqueleto verde néon com ângulos\n- Watermark Athlifyr\n\nPerfeito para vídeos Instagram-ready!"
+          },
+          "response": []
+        },
+        {
+          "name": "🔥 FULL Analysis - Track + Pose (Local)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "video",
+                  "type": "file",
+                  "src": "",
+                  "description": "Seleciona o ficheiro de vídeo"
+                },
+                {
+                  "key": "seed_x",
+                  "value": "300",
+                  "type": "text",
+                  "description": "Coordenada X onde clicaste no peso"
+                },
+                {
+                  "key": "seed_y",
+                  "value": "200",
+                  "type": "text",
+                  "description": "Coordenada Y onde clicaste no peso"
+                },
+                {
+                  "key": "seed_frame",
+                  "value": "0",
+                  "type": "text",
+                  "description": "Frame onde o ponto foi selecionado"
+                },
+                {
+                  "key": "show_angles",
+                  "value": "true",
+                  "type": "text",
+                  "description": "Mostrar ângulos no vídeo"
+                },
+                {
+                  "key": "max_duration_sec",
+                  "value": "60",
+                  "type": "text",
+                  "description": "Duração máxima"
+                },
+                {
+                  "key": "auto_detect",
+                  "value": "true",
+                  "type": "text",
+                  "description": "Detectar automaticamente o centro do disco"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/track/full",
+              "host": ["{{base_url}}"],
+              "path": ["track", "full"]
+            },
+            "description": "🔥 ANÁLISE COMPLETA 2-em-1 (local)"
+          },
+          "response": []
         }
       ]
     },

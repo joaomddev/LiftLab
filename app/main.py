@@ -15,11 +15,14 @@ from .models import (
     TrackingMetadata, TrackingResponse, HealthResponse,
     TrackingDirection, OverlayType,
     DetectionResponse, DetectedPlate, BoundingBox, SeedPoint,
-    PoseResponse, PoseLandmark, PoseAngles, PoseVideoResponse
+    PoseResponse, PoseLandmark, PoseAngles, PoseVideoResponse,
+    FullAnalysisResponse
 )
 from .processing import process_video, OUTPUT_DIR, cleanup_old_files
 from .detection import detect_plate_at_click, draw_detection_preview, find_circle_at_point
-from .pose import estimate_pose, draw_pose_skeleton, draw_pose_simple, process_pose_video
+from .pose import estimate_pose, draw_pose_skeleton, draw_pose_simple, process_pose_video, process_full_analysis_video
+from .tracker import BarbellTracker, TrackerType
+from .video_io import validate_video_file, get_video_info, ms_to_frame
 
 
 # Application metadata
@@ -228,6 +231,186 @@ async def track_barbell(
         )
     finally:
         # Clean up temp input file
+        if temp_video_path and os.path.exists(temp_video_path):
+            try:
+                os.unlink(temp_video_path)
+            except Exception:
+                pass
+
+
+@app.post("/track/full", response_model=FullAnalysisResponse)
+async def track_full_analysis(
+    background_tasks: BackgroundTasks,
+    video: UploadFile = File(..., description="Video file (mp4, mov, avi)"),
+    seed_x: int = Form(..., ge=0, description="X coordinate of seed point"),
+    seed_y: int = Form(..., ge=0, description="Y coordinate of seed point"),
+    seed_frame: Optional[int] = Form(0, ge=0, description="Frame index"),
+    show_angles: bool = Form(True, description="Show angle values on video"),
+    max_duration_sec: Optional[float] = Form(60.0, gt=0, le=120, description="Max video duration"),
+    auto_detect: bool = Form(True, description="Auto-detect plate center from click point")
+):
+    """
+    FULL ANALYSIS: Barbell tracking + Pose estimation combined! 🏋️🦴
+    
+    This endpoint combines both features in one video:
+    - Golden barbell path line tracking the weight
+    - Green neon skeleton with joint angles
+    - Athlifyr watermark
+    
+    Perfect for Instagram-ready fitness analysis videos!
+    
+    ## Parameters
+    - **video**: Video file (mp4, mov, avi, mkv, webm)
+    - **seed_x**: X coordinate where you clicked on the barbell/plate
+    - **seed_y**: Y coordinate where you clicked on the barbell/plate
+    - **seed_frame**: Frame index where seed point was selected (default: 0)
+    - **show_angles**: Show joint angle values on the video (default: true)
+    - **max_duration_sec**: Maximum video duration to process (default: 60s)
+    - **auto_detect**: Use circle detection to find plate center (default: true)
+    
+    ## Returns
+    JSON response with:
+    - **video_url**: URL to download the processed video
+    - **tracking_success**: Whether barbell tracking worked
+    - **pose_detection_rate**: Percentage of frames with pose detected
+    - **average_angles**: Average joint angles throughout the video
+    - **total_travel_px**: How far the barbell traveled
+    """
+    # Validate file extension
+    if video.filename:
+        ext = Path(video.filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type: {ext}. Allowed: {', '.join(ALLOWED_EXTENSIONS)}"
+            )
+    
+    temp_video_path = None
+    try:
+        # Read video content
+        content = await video.read()
+        
+        # Check file size
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File too large. Maximum size: {MAX_FILE_SIZE // (1024*1024)} MB"
+            )
+        
+        # Save to temp file
+        suffix = Path(video.filename).suffix if video.filename else ".mp4"
+        fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
+        try:
+            os.write(fd, content)
+        finally:
+            os.close(fd)
+        
+        # Validate video
+        is_valid, message, video_info = validate_video_file(
+            temp_video_path,
+            max_duration_sec=max_duration_sec or 60.0
+        )
+        
+        if not is_valid or video_info is None:
+            raise HTTPException(status_code=400, detail=f"Video validation failed: {message}")
+        
+        # Auto-detect plate center if enabled
+        final_seed_x = seed_x
+        final_seed_y = seed_y
+        detected_radius = None
+        
+        if auto_detect:
+            cap = cv2.VideoCapture(temp_video_path)
+            try:
+                frame_idx = seed_frame if seed_frame is not None else 0
+                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+                ret, frame = cap.read()
+                
+                if ret and frame is not None:
+                    detected = find_circle_at_point(frame, seed_x, seed_y)
+                    if detected:
+                        final_seed_x = detected.center_x
+                        final_seed_y = detected.center_y
+                        detected_radius = detected.radius
+            finally:
+                cap.release()
+        
+        # Initialize tracker
+        tracker = BarbellTracker(
+            tracker_type=TrackerType.CSRT,
+            roi_size=120,
+            confidence_threshold=0.3,
+            use_refinement=True,
+            smoothing=True,
+            smoothing_window=5
+        )
+        
+        # Perform bidirectional tracking
+        tracking_result = tracker.track_bidirectional(
+            temp_video_path,
+            video_info,
+            final_seed_x,
+            final_seed_y,
+            seed_frame or 0
+        )
+        
+        tracking_success = tracking_result.success and len(tracking_result.valid_points) >= 2
+        
+        # Generate output filename
+        import uuid
+        output_filename = f"full_{uuid.uuid4().hex[:8]}.mp4"
+        output_path = str(OUTPUT_DIR / output_filename)
+        
+        # Process video with BOTH tracking and pose
+        stats = process_full_analysis_video(
+            input_path=temp_video_path,
+            output_path=output_path,
+            tracking_result=tracking_result if tracking_success else None,
+            show_angles=show_angles,
+            max_duration_sec=max_duration_sec or 60.0
+        )
+        
+        # Build video URL
+        video_url = f"/download/{output_filename}"
+        
+        # Convert average angles
+        avg_angles = None
+        if stats.get("average_angles"):
+            avg_angles = PoseAngles(**stats["average_angles"])
+        
+        # Get tracking metrics
+        tracking_metrics = stats.get("tracking_metrics", {})
+        
+        # Schedule cleanup
+        background_tasks.add_task(cleanup_old_files, OUTPUT_DIR, 1.0)
+        
+        return FullAnalysisResponse(
+            success=True,
+            message=f"Full analysis complete! Tracking: {'✓' if tracking_success else '✗'}, Pose: {stats['pose_detection_rate']:.0f}%",
+            video_url=video_url,
+            tracking_success=tracking_success,
+            auto_detected=detected_radius is not None if auto_detect else None,
+            detected_center_x=final_seed_x if detected_radius else None,
+            detected_center_y=final_seed_y if detected_radius else None,
+            detected_radius=detected_radius,
+            total_travel_px=tracking_metrics.get("total_travel_px"),
+            max_vertical_displacement_px=tracking_metrics.get("max_vertical_displacement_px"),
+            max_horizontal_displacement_px=tracking_metrics.get("max_horizontal_displacement_px"),
+            frames_processed=stats["frames_processed"],
+            frames_with_pose=stats["frames_with_pose"],
+            pose_detection_rate=stats["pose_detection_rate"],
+            duration_sec=stats["duration_sec"],
+            average_angles=avg_angles
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Full analysis error: {str(e)}"
+        )
+    finally:
         if temp_video_path and os.path.exists(temp_video_path):
             try:
                 os.unlink(temp_video_path)

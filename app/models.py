@@ -164,3 +164,29 @@ class PoseVideoResponse(BaseModel):
     duration_sec: float = Field(..., description="Video duration in seconds")
     average_angles: Optional[PoseAngles] = Field(None, description="Average joint angles")
     error: Optional[str] = Field(None, description="Error message if processing failed")
+
+
+class FullAnalysisResponse(BaseModel):
+    """Response model for full analysis endpoint (tracking + pose combined)."""
+    success: bool = Field(..., description="Whether processing was successful")
+    message: str = Field(..., description="Status message")
+    video_url: Optional[str] = Field(None, description="URL to download processed video")
+    
+    # Tracking info
+    tracking_success: bool = Field(default=False, description="Whether barbell tracking succeeded")
+    auto_detected: Optional[bool] = Field(None, description="Whether plate was auto-detected")
+    detected_center_x: Optional[int] = Field(None, description="Detected plate center X")
+    detected_center_y: Optional[int] = Field(None, description="Detected plate center Y")
+    detected_radius: Optional[int] = Field(None, description="Detected plate radius")
+    total_travel_px: Optional[float] = Field(None, description="Total barbell travel in pixels")
+    max_vertical_displacement_px: Optional[float] = Field(None, description="Max vertical displacement")
+    max_horizontal_displacement_px: Optional[float] = Field(None, description="Max horizontal displacement")
+    
+    # Pose info
+    frames_processed: int = Field(default=0, description="Total frames processed")
+    frames_with_pose: int = Field(default=0, description="Frames where pose was detected")
+    pose_detection_rate: float = Field(default=0, description="Percentage of frames with pose")
+    duration_sec: float = Field(default=0, description="Video duration in seconds")
+    average_angles: Optional[PoseAngles] = Field(None, description="Average joint angles")
+    
+    error: Optional[str] = Field(None, description="Error message if processing failed")

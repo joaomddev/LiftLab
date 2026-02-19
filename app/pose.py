@@ -365,11 +365,12 @@ def draw_pose_skeleton(
         cv2.circle(output, center, 4, JOINT_BORDER, -1, cv2.LINE_AA)
     
     def draw_angle_label(center, angle_value, offset_x=25, offset_y=-10):
-        """Draw angle value next to a joint"""
+        """Draw angle value next to a joint with degree symbol"""
         if center is None or angle_value is None:
             return
         
-        text = f"{int(angle_value)}°"
+        # Use simple number without special char (OpenCV doesn't support Unicode well)
+        text = f"{int(angle_value)}"
         font = cv2.FONT_HERSHEY_SIMPLEX
         font_scale = 1.2
         thickness = 3
@@ -377,12 +378,20 @@ def draw_pose_skeleton(
         # Position text near the joint
         text_pos = (center[0] + offset_x, center[1] + offset_y)
         
+        # Get text size to position the degree symbol
+        (text_w, text_h), _ = cv2.getTextSize(text, font, font_scale, thickness)
+        
         # Draw shadow for better visibility
         cv2.putText(output, text, (text_pos[0] + 2, text_pos[1] + 2), 
                     font, font_scale, (0, 0, 0), thickness + 2, cv2.LINE_AA)
         # Draw main text (yellow)
         cv2.putText(output, text, text_pos, 
                     font, font_scale, ANGLE_COLOR, thickness, cv2.LINE_AA)
+        
+        # Draw degree symbol as a small circle (°)
+        degree_center = (text_pos[0] + text_w + 8, text_pos[1] - text_h + 8)
+        cv2.circle(output, degree_center, 5, (0, 0, 0), 2, cv2.LINE_AA)  # Shadow
+        cv2.circle(output, degree_center, 4, ANGLE_COLOR, 2, cv2.LINE_AA)  # Yellow ring
     
     def calculate_angle(pt1, pt2, pt3):
         """Calculate angle at pt2 between pt1-pt2-pt3"""
@@ -666,6 +675,233 @@ def process_pose_video(
         "frames_with_pose": frames_with_pose,
         "pose_detection_rate": round(frames_with_pose / frames_processed * 100, 1) if frames_processed > 0 else 0,
         "average_angles": avg_angles,
+        "fps": fps,
+        "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0
+    }
+
+
+def process_full_analysis_video(
+    input_path: str,
+    output_path: str,
+    tracking_result,  # TrackingResult from tracker
+    show_angles: bool = True,
+    max_duration_sec: float = 120.0
+) -> Dict[str, Any]:
+    """
+    Process video with BOTH barbell tracking AND pose estimation.
+    
+    This is the 2-in-1 endpoint that combines:
+    - Golden barbell path line (from tracking)
+    - Green neon skeleton with angles (from pose)
+    - Athlifyr watermark
+    
+    Args:
+        input_path: Path to input video
+        output_path: Path to output video
+        tracking_result: TrackingResult object with barbell positions
+        show_angles: Whether to show angle values on video
+        max_duration_sec: Maximum video duration to process
+        
+    Returns:
+        Dictionary with processing stats for both tracking and pose
+    """
+    cap = cv2.VideoCapture(input_path)
+    if not cap.isOpened():
+        raise ValueError("Could not open video file")
+    
+    # Get video properties
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    
+    # Limit frames based on max duration
+    max_frames = int(max_duration_sec * fps)
+    
+    # Get frame range from tracking result
+    if tracking_result and tracking_result.points:
+        start_frame = min(p.frame_idx for p in tracking_result.points)
+        end_frame = min(max(p.frame_idx for p in tracking_result.points) + 1, max_frames)
+    else:
+        start_frame = 0
+        end_frame = min(total_frames, max_frames)
+    
+    frames_to_process = end_frame - start_frame
+    
+    # Build frame -> point lookup for tracking
+    tracking_points_by_frame = {}
+    all_tracking_points = []
+    if tracking_result and tracking_result.points:
+        for p in tracking_result.points:
+            tracking_points_by_frame[p.frame_idx] = p
+            if p.valid:
+                all_tracking_points.append((p.x, p.y))
+    
+    # Initialize video writer
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    out = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
+    
+    # Stats
+    frames_processed = 0
+    frames_with_pose = 0
+    all_angles = []
+    
+    # Seek to start frame
+    cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+    current_frame_idx = start_frame
+    
+    # Use video mode pose estimation (faster, with tracking)
+    with mp_pose.Pose(
+        static_image_mode=False,
+        model_complexity=1,
+        smooth_landmarks=True,
+        enable_segmentation=False,
+        min_detection_confidence=0.3,
+        min_tracking_confidence=0.3
+    ) as pose:
+        
+        while current_frame_idx < end_frame:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            
+            output_frame = frame.copy()
+            
+            # ============================================================
+            # 1. DRAW BARBELL TRACKING (golden line)
+            # ============================================================
+            
+            # Get all valid tracking points up to current frame
+            trail_points = []
+            for f_idx in range(start_frame, current_frame_idx + 1):
+                if f_idx in tracking_points_by_frame:
+                    p = tracking_points_by_frame[f_idx]
+                    if p.valid:
+                        trail_points.append((p.x, p.y))
+            
+            # Draw the golden barbell path line
+            if len(trail_points) >= 2:
+                # Draw glow effect
+                for i in range(len(trail_points) - 1):
+                    pt1 = trail_points[i]
+                    pt2 = trail_points[i + 1]
+                    # Outer glow (darker gold)
+                    cv2.line(output_frame, pt1, pt2, (43, 98, 123), 6, cv2.LINE_AA)
+                
+                # Draw main line (golden)
+                for i in range(len(trail_points) - 1):
+                    pt1 = trail_points[i]
+                    pt2 = trail_points[i + 1]
+                    cv2.line(output_frame, pt1, pt2, ATHLIFYR_COLOR_BGR, 3, cv2.LINE_AA)
+                
+                # Draw current position marker
+                if trail_points:
+                    current_pos = trail_points[-1]
+                    cv2.circle(output_frame, current_pos, 10, (255, 255, 255), -1, cv2.LINE_AA)
+                    cv2.circle(output_frame, current_pos, 7, ATHLIFYR_COLOR_BGR, -1, cv2.LINE_AA)
+            
+            # ============================================================
+            # 2. DRAW POSE SKELETON (green neon with angles)
+            # ============================================================
+            
+            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            results = pose.process(rgb_frame)
+            
+            if results.pose_landmarks:
+                frames_with_pose += 1
+                
+                # Extract landmarks
+                landmarks = []
+                landmark_dict = {}
+                
+                for name, landmark_id in KEY_LANDMARKS.items():
+                    lm = results.pose_landmarks.landmark[landmark_id]
+                    landmark = Landmark(
+                        name=name,
+                        x=lm.x,
+                        y=lm.y,
+                        z=lm.z,
+                        visibility=lm.visibility,
+                        pixel_x=int(lm.x * width),
+                        pixel_y=int(lm.y * height)
+                    )
+                    landmarks.append(landmark)
+                    landmark_dict[name] = landmark
+                
+                # Calculate angles
+                angles = {}
+                if all(landmark_dict.get(k) for k in ["left_shoulder", "left_elbow", "left_wrist"]):
+                    angles["left_elbow"] = calculate_angle(
+                        landmark_dict["left_shoulder"],
+                        landmark_dict["left_elbow"],
+                        landmark_dict["left_wrist"]
+                    )
+                if all(landmark_dict.get(k) for k in ["left_hip", "left_knee", "left_ankle"]):
+                    angles["left_knee"] = calculate_angle(
+                        landmark_dict["left_hip"],
+                        landmark_dict["left_knee"],
+                        landmark_dict["left_ankle"]
+                    )
+                if all(landmark_dict.get(k) for k in ["right_hip", "right_knee", "right_ankle"]):
+                    angles["right_knee"] = calculate_angle(
+                        landmark_dict["right_hip"],
+                        landmark_dict["right_knee"],
+                        landmark_dict["right_ankle"]
+                    )
+                if all(landmark_dict.get(k) for k in ["left_shoulder", "left_hip", "left_knee"]):
+                    angles["back_angle"] = calculate_angle(
+                        landmark_dict["left_shoulder"],
+                        landmark_dict["left_hip"],
+                        landmark_dict["left_knee"]
+                    )
+                
+                all_angles.append(angles)
+                
+                # Draw pose skeleton on the frame (already has tracking line)
+                pose_result = PoseResult(
+                    detected=True,
+                    landmarks=landmarks,
+                    angles=angles
+                )
+                output_frame = draw_pose_skeleton(output_frame, pose_result, draw_angles=show_angles)
+            else:
+                # No pose, just add watermark
+                h, w = frame.shape[:2]
+                watermark = "Athlifyr"
+                font = cv2.FONT_HERSHEY_SIMPLEX
+                (text_w, _), _ = cv2.getTextSize(watermark, font, 1.0, 2)
+                cv2.putText(output_frame, watermark, (w - text_w - 15 + 2, h - 15 + 2), font, 1.0, (0, 0, 0), 3)
+                cv2.putText(output_frame, watermark, (w - text_w - 15, h - 15), font, 1.0, ATHLIFYR_COLOR_BGR, 2)
+            
+            out.write(output_frame)
+            frames_processed += 1
+            current_frame_idx += 1
+    
+    cap.release()
+    out.release()
+    
+    # Calculate average angles
+    avg_angles = {}
+    if all_angles:
+        angle_keys = set()
+        for a in all_angles:
+            angle_keys.update(a.keys())
+        for key in angle_keys:
+            values = [a[key] for a in all_angles if key in a]
+            if values:
+                avg_angles[key] = round(sum(values) / len(values), 1)
+    
+    # Calculate tracking metrics
+    tracking_metrics = {}
+    if tracking_result:
+        tracking_metrics = tracking_result.compute_metrics()
+    
+    return {
+        "frames_processed": frames_processed,
+        "frames_with_pose": frames_with_pose,
+        "pose_detection_rate": round(frames_with_pose / frames_processed * 100, 1) if frames_processed > 0 else 0,
+        "average_angles": avg_angles,
+        "tracking_metrics": tracking_metrics,
         "fps": fps,
         "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0
     }
