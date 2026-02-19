@@ -237,19 +237,25 @@
                   "key": "seed_x",
                   "value": "300",
                   "type": "text",
-                  "description": "Coordenada X do ponto inicial na barra"
+                  "description": "Coordenada X onde clicaste no peso (auto-detecta o centro)"
                 },
                 {
                   "key": "seed_y",
                   "value": "200",
                   "type": "text",
-                  "description": "Coordenada Y do ponto inicial na barra"
+                  "description": "Coordenada Y onde clicaste no peso (auto-detecta o centro)"
                 },
                 {
                   "key": "seed_frame",
                   "value": "0",
                   "type": "text",
                   "description": "Frame onde o ponto foi selecionado (usa 0 para o primeiro frame)"
+                },
+                {
+                  "key": "auto_detect",
+                  "value": "true",
+                  "type": "text",
+                  "description": "Detectar automaticamente o centro do disco (true/false)"
                 }
               ]
             },
@@ -258,7 +264,7 @@
               "host": ["{{base_url}}"],
               "path": ["track"]
             },
-            "description": "Tracking básico com apenas as coordenadas do ponto inicial"
+            "description": "Tracking com auto-deteção do centro do disco. Clica em qualquer parte do peso!"
           },
           "response": []
         },
@@ -447,19 +453,25 @@
                   "key": "seed_x",
                   "value": "300",
                   "type": "text",
-                  "description": "Coordenada X do ponto inicial na barra"
+                  "description": "Coordenada X onde clicaste no peso (auto-detecta o centro)"
                 },
                 {
                   "key": "seed_y",
                   "value": "200",
                   "type": "text",
-                  "description": "Coordenada Y do ponto inicial na barra"
+                  "description": "Coordenada Y onde clicaste no peso (auto-detecta o centro)"
                 },
                 {
                   "key": "seed_frame",
                   "value": "0",
                   "type": "text",
                   "description": "Frame onde o ponto foi selecionado (usa 0 para o primeiro frame)"
+                },
+                {
+                  "key": "auto_detect",
+                  "value": "true",
+                  "type": "text",
+                  "description": "Detectar automaticamente o centro do disco (true/false)"
                 }
               ]
             },
@@ -468,7 +480,7 @@
               "host": ["{{railway_url}}"],
               "path": ["track"]
             },
-            "description": "Tracking básico no Railway"
+            "description": "Tracking com auto-deteção no Railway. Clica em qualquer parte do peso!"
           },
           "response": []
         }

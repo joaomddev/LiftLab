@@ -62,6 +62,11 @@ class TrackingResponse(BaseModel):
     frames: List[FrameData] = Field(default_factory=list, description="Tracking data per frame")
     summary: Optional[TrackingSummary] = Field(None, description="Summary metrics")
     error: Optional[str] = Field(None, description="Error message if tracking failed")
+    # Auto-detection info
+    auto_detected: Optional[bool] = Field(None, description="Whether plate was auto-detected")
+    detected_center_x: Optional[int] = Field(None, description="Detected plate center X")
+    detected_center_y: Optional[int] = Field(None, description="Detected plate center Y")
+    detected_radius: Optional[int] = Field(None, description="Detected plate radius")
 
 
 class HealthResponse(BaseModel):

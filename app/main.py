@@ -86,7 +86,8 @@ async def track_barbell(
     overlay: str = Form("both", description="Overlay type: 'points', 'line', or 'both'"),
     smoothing: bool = Form(True, description="Apply trajectory smoothing"),
     output_fps: Optional[float] = Form(None, gt=0, description="Output video FPS"),
-    max_duration_sec: Optional[float] = Form(120.0, gt=0, le=300, description="Max video duration")
+    max_duration_sec: Optional[float] = Form(120.0, gt=0, le=300, description="Max video duration"),
+    auto_detect: bool = Form(True, description="Auto-detect plate center from click point")
 ):
     """
     Track barbell path in a video.
@@ -102,6 +103,7 @@ async def track_barbell(
     - **smoothing**: Apply temporal smoothing to trajectory
     - **output_fps**: Output video FPS (default: same as input)
     - **max_duration_sec**: Maximum video duration to process (default: 120s)
+    - **auto_detect**: Use circle detection to find plate center (default: true)
     
     ## Returns
     JSON response with:
@@ -163,10 +165,33 @@ async def track_barbell(
         finally:
             os.close(fd)
         
-        # Create metadata
+        # Auto-detect plate center if enabled
+        final_seed_x = seed_x
+        final_seed_y = seed_y
+        detected_radius = None
+        
+        if auto_detect:
+            # Read the seed frame to detect plate
+            cap = cv2.VideoCapture(temp_video_path)
+            try:
+                frame_idx = seed_frame if seed_frame is not None else 0
+                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+                ret, frame = cap.read()
+                
+                if ret and frame is not None:
+                    # Use circle detection to find plate center
+                    detected = find_circle_at_point(frame, seed_x, seed_y)
+                    if detected:
+                        final_seed_x = detected.center_x
+                        final_seed_y = detected.center_y
+                        detected_radius = detected.radius
+            finally:
+                cap.release()
+        
+        # Create metadata with detected or original coordinates
         metadata = TrackingMetadata(
-            seed_x=seed_x,
-            seed_y=seed_y,
+            seed_x=final_seed_x,
+            seed_y=final_seed_y,
             seed_time_ms=seed_time_ms,
             seed_frame=seed_frame,
             direction=direction_enum,
@@ -178,6 +203,14 @@ async def track_barbell(
         
         # Process video
         response, output_path = process_video(temp_video_path, metadata)
+        
+        # Add auto-detection info to response
+        if auto_detect and response.success:
+            response.auto_detected = detected_radius is not None
+            if detected_radius is not None:
+                response.detected_center_x = final_seed_x
+                response.detected_center_y = final_seed_y
+                response.detected_radius = detected_radius
         
         # Schedule cleanup of old files
         background_tasks.add_task(cleanup_old_files, OUTPUT_DIR, 1.0)
