@@ -9,6 +9,10 @@ from .tracker import TrackingPoint, TrackingResult
 from .models import OverlayType
 
 
+# Athlifyr brand color (golden) - #f5c356 in BGR
+ATHLIFYR_COLOR_BGR = (86, 195, 245)  # BGR format for OpenCV
+
+
 class OverlayConfig:
     """Configuration for overlay rendering."""
     
@@ -17,17 +21,19 @@ class OverlayConfig:
         point_color: Tuple[int, int, int] = (0, 255, 0),  # Green
         point_radius: int = 8,
         point_thickness: int = -1,  # Filled
-        line_color: Tuple[int, int, int] = (0, 255, 255),  # Yellow
+        line_color: Tuple[int, int, int] = (86, 195, 245),  # Athlifyr golden in BGR
         line_thickness: int = 3,
         text_color: Tuple[int, int, int] = (255, 255, 255),  # White
         text_bg_color: Tuple[int, int, int] = (0, 0, 0),  # Black
         font_scale: float = 0.6,
         font_thickness: int = 2,
-        show_frame_info: bool = True,
+        show_frame_info: bool = False,  # Disabled by default now
         show_bbox: bool = False,
         bbox_color: Tuple[int, int, int] = (255, 0, 0),  # Blue
         trail_fade: bool = True,
-        trail_max_points: int = 500
+        trail_max_points: int = 500,
+        show_watermark: bool = True,  # Athlifyr watermark
+        watermark_opacity: float = 0.85
     ):
         self.point_color = point_color
         self.point_radius = point_radius
@@ -43,6 +49,8 @@ class OverlayConfig:
         self.bbox_color = bbox_color
         self.trail_fade = trail_fade
         self.trail_max_points = trail_max_points
+        self.show_watermark = show_watermark
+        self.watermark_opacity = watermark_opacity
 
 
 def draw_point(
@@ -272,6 +280,69 @@ def draw_metrics_overlay(
     return frame
 
 
+def draw_watermark(
+    frame: np.ndarray,
+    config: OverlayConfig
+) -> np.ndarray:
+    """
+    Draw Athlifyr watermark on the bottom left corner.
+    
+    Args:
+        frame: Video frame to draw on
+        config: Overlay configuration
+        
+    Returns:
+        Frame with watermark
+    """
+    if not config.show_watermark:
+        return frame
+    
+    text = "Athlifyr"
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = 1.0
+    thickness = 2
+    
+    # Get text size
+    (text_w, text_h), baseline = cv2.getTextSize(text, font, font_scale, thickness)
+    
+    # Position at bottom left with margin
+    h, w = frame.shape[:2]
+    margin = 15
+    x_pos = margin
+    y_pos = h - margin
+    
+    # Create overlay for semi-transparent effect
+    overlay = frame.copy()
+    
+    # Draw text shadow for better visibility
+    shadow_offset = 2
+    cv2.putText(
+        overlay,
+        text,
+        (x_pos + shadow_offset, y_pos + shadow_offset),
+        font,
+        font_scale,
+        (0, 0, 0),  # Black shadow
+        thickness + 1
+    )
+    
+    # Draw main text in Athlifyr golden color
+    cv2.putText(
+        overlay,
+        text,
+        (x_pos, y_pos),
+        font,
+        font_scale,
+        ATHLIFYR_COLOR_BGR,
+        thickness
+    )
+    
+    # Blend with original frame for opacity effect
+    cv2.addWeighted(overlay, config.watermark_opacity, frame, 1 - config.watermark_opacity, 0, frame)
+    
+    return frame
+
+
 class VideoRenderer:
     """Renders tracked video with overlays."""
     
@@ -351,6 +422,9 @@ class VideoRenderer:
                     valid_points[0],
                     self.config
                 )
+        
+        # Draw Athlifyr watermark
+        output = draw_watermark(output, self.config)
         
         return output
     

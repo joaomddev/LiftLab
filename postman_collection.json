@@ -308,9 +308,9 @@
                 },
                 {
                   "key": "overlay",
-                  "value": "both",
+                  "value": "line",
                   "type": "text",
-                  "description": "Tipo de overlay: 'points', 'line', ou 'both'"
+                  "description": "Tipo de overlay: 'line' (default), 'points', ou 'both'"
                 },
                 {
                   "key": "smoothing",

@@ -83,7 +83,7 @@ async def track_barbell(
     seed_time_ms: Optional[int] = Form(None, ge=0, description="Timestamp in ms"),
     seed_frame: Optional[int] = Form(None, ge=0, description="Frame index"),
     direction: str = Form("both", description="Tracking direction: 'forward' or 'both'"),
-    overlay: str = Form("both", description="Overlay type: 'points', 'line', or 'both'"),
+    overlay: str = Form("line", description="Overlay type: 'points', 'line', or 'both'"),
     smoothing: bool = Form(True, description="Apply trajectory smoothing"),
     output_fps: Optional[float] = Form(None, gt=0, description="Output video FPS"),
     max_duration_sec: Optional[float] = Form(120.0, gt=0, le=300, description="Max video duration"),
