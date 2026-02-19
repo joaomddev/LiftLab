@@ -940,6 +940,7 @@ def process_full_analysis_video(
     frames_processed = 0
     frames_with_pose = 0
     all_angles = []
+    skeleton_frames = []  # Store 3D skeleton data for each frame
     
     # Seek to start frame
     cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
@@ -1005,23 +1006,12 @@ def process_full_analysis_video(
             if results.pose_landmarks:
                 frames_with_pose += 1
                 
-                # Extract landmarks
-                landmarks = []
-                landmark_dict = {}
+                # Extract ALL 33 landmarks with full 3D data
+                all_landmarks = extract_all_landmarks_3d(results, width, height)
+                landmark_dict = {lm.name: lm for lm in all_landmarks}
                 
-                for name, landmark_id in KEY_LANDMARKS.items():
-                    lm = results.pose_landmarks.landmark[landmark_id]
-                    landmark = Landmark(
-                        name=name,
-                        x=lm.x,
-                        y=lm.y,
-                        z=lm.z,
-                        visibility=lm.visibility,
-                        pixel_x=int(lm.x * width),
-                        pixel_y=int(lm.y * height)
-                    )
-                    landmarks.append(landmark)
-                    landmark_dict[name] = landmark
+                # Also extract key landmarks for drawing (legacy)
+                landmarks = [lm for lm in all_landmarks if lm.name in KEY_LANDMARKS]
                 
                 # Calculate angles
                 angles = {}
@@ -1059,7 +1049,25 @@ def process_full_analysis_video(
                     angles=angles
                 )
                 output_frame = draw_pose_skeleton(output_frame, pose_result, draw_angles=show_angles)
+                
+                # Store full 3D skeleton data for this frame
+                full_pose_result = PoseResult(
+                    detected=True,
+                    landmarks=all_landmarks,
+                    angles=angles,
+                    frame_width=width,
+                    frame_height=height
+                )
+                skeleton_frames.append(full_pose_result.to_skeleton_3d())
             else:
+                # No pose detected - add empty skeleton frame
+                skeleton_frames.append({
+                    "landmarks": [],
+                    "bones": [],
+                    "frame_width": width,
+                    "frame_height": height,
+                })
+                
                 # No pose, just add watermark
                 h, w = frame.shape[:2]
                 watermark = "Athlifyr"
@@ -1097,6 +1105,7 @@ def process_full_analysis_video(
         "pose_detection_rate": round(frames_with_pose / frames_processed * 100, 1) if frames_processed > 0 else 0,
         "average_angles": avg_angles,
         "tracking_metrics": tracking_metrics,
+        "skeleton_frames": skeleton_frames,  # 3D skeleton data for each frame
         "fps": fps,
         "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0
     }
