@@ -29,20 +29,21 @@ def find_circle_at_point(
     frame: np.ndarray,
     click_x: int,
     click_y: int,
-    search_radius: int = 100,
-    min_plate_radius: int = 20,
-    max_plate_radius: int = 150
+    search_radius: int = 150,
+    min_plate_radius: int = 80,
+    max_plate_radius: int = 400
 ) -> Optional[DetectedPlate]:
     """
     Find a circular weight plate at or near the clicked point.
+    Prioritizes finding the LARGEST circle containing the click point (the plate, not the bolt).
     
     Args:
         frame: Input frame (BGR)
         click_x: X coordinate where user clicked
         click_y: Y coordinate where user clicked
         search_radius: How far from click point to search
-        min_plate_radius: Minimum plate radius to detect
-        max_plate_radius: Maximum plate radius to detect
+        min_plate_radius: Minimum plate radius to detect (80px = ignore small circles like bolts)
+        max_plate_radius: Maximum plate radius to detect (400px = large plates)
         
     Returns:
         DetectedPlate if found, None otherwise
@@ -56,32 +57,54 @@ def find_circle_at_point(
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     gray = cv2.GaussianBlur(gray, (9, 9), 2)
     
-    # Detect all circles in the frame
+    # Try multiple detection passes with different sensitivities
+    all_circles = []
+    
+    # Pass 1: Standard detection
     circles = cv2.HoughCircles(
         gray,
         cv2.HOUGH_GRADIENT,
         dp=1.2,
-        minDist=40,
-        param1=100,
-        param2=35,
+        minDist=80,  # Plates are far apart
+        param1=80,   # Edge detection threshold
+        param2=40,   # Circle detection threshold (lower = more circles)
         minRadius=min_plate_radius,
         maxRadius=max_plate_radius
     )
+    if circles is not None:
+        all_circles.extend(circles[0])
     
-    if circles is None:
+    # Pass 2: More sensitive for larger circles
+    circles2 = cv2.HoughCircles(
+        gray,
+        cv2.HOUGH_GRADIENT,
+        dp=1.5,
+        minDist=100,
+        param1=60,
+        param2=50,
+        minRadius=100,  # Focus on larger circles
+        maxRadius=max_plate_radius
+    )
+    if circles2 is not None:
+        all_circles.extend(circles2[0])
+    
+    if not all_circles:
         return None
     
-    circles = np.uint16(np.around(circles))
+    # Find all circles that CONTAIN the click point
+    # Prioritize the LARGEST one (the actual plate, not inner rings/bolts)
+    containing_circles = []
+    nearby_circles = []
     
-    # Find the circle closest to the click point (or containing it)
-    best_circle = None
-    best_score = float('inf')
-    
-    for circle in circles[0, :]:
+    for circle in all_circles:
         cx, cy, r = int(circle[0]), int(circle[1]), int(circle[2])
         
         # Validate circle is within frame
         if not (0 <= cx < width and 0 <= cy < height):
+            continue
+        
+        # Skip small circles (bolts, etc.)
+        if r < min_plate_radius:
             continue
         
         # Distance from click to circle center
@@ -89,25 +112,30 @@ def find_circle_at_point(
         
         # Check if click is inside the circle
         if distance <= r:
-            # Click is inside - prioritize this circle
-            # Score by how centered the click is (lower = better)
-            score = distance
-            if score < best_score:
-                best_score = score
-                best_circle = (cx, cy, r, 0.95)  # High confidence if inside
-        
+            # Click is inside this circle
+            containing_circles.append((cx, cy, r, distance))
         elif distance <= search_radius + r:
             # Click is near the circle
-            # Score by distance (penalize more than inside)
-            score = distance + 1000  # Bias towards circles containing the click
-            if score < best_score:
-                best_score = score
-                # Confidence decreases with distance
-                conf = max(0.5, 1.0 - (distance / (search_radius + r)))
-                best_circle = (cx, cy, r, conf)
+            nearby_circles.append((cx, cy, r, distance))
     
-    if best_circle:
-        cx, cy, r, conf = best_circle
+    # Prioritize circles containing the click, pick the LARGEST
+    if containing_circles:
+        # Sort by radius DESCENDING - we want the biggest plate
+        containing_circles.sort(key=lambda c: c[2], reverse=True)
+        cx, cy, r, _ = containing_circles[0]
+        return DetectedPlate(
+            center_x=cx,
+            center_y=cy,
+            radius=r,
+            confidence=0.95
+        )
+    
+    # Fallback: nearest circle if none contain the click
+    if nearby_circles:
+        # Sort by distance to click
+        nearby_circles.sort(key=lambda c: c[3])
+        cx, cy, r, dist = nearby_circles[0]
+        conf = max(0.5, 1.0 - (dist / (search_radius + r)))
         return DetectedPlate(
             center_x=cx,
             center_y=cy,
