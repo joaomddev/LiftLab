@@ -13,7 +13,7 @@
 		},
 		{
 			"key": "railway_url",
-			"value": "https://SEU-DOMINIO.railway.app",
+			"value": "https://barbell-path-tracker-production.up.railway.app",
 			"type": "string"
 		}
 	],
@@ -79,6 +79,12 @@
 									"value": "200",
 									"type": "text",
 									"description": "Coordenada Y do ponto inicial na barra"
+								},
+								{
+									"key": "seed_frame",
+									"value": "0",
+									"type": "text",
+									"description": "Frame onde o ponto foi selecionado (usa 0 para o primeiro frame)"
 								}
 							]
 						},
@@ -233,6 +239,12 @@
 									"type": "text"
 								},
 								{
+									"key": "seed_frame",
+									"value": "0",
+									"type": "text",
+									"description": "Frame onde o ponto foi selecionado"
+								},
+								{
 									"key": "overlay",
 									"value": "points",
 									"type": "text"
@@ -269,12 +281,20 @@
 								{
 									"key": "seed_x",
 									"value": "300",
-									"type": "text"
+									"type": "text",
+									"description": "Coordenada X do ponto inicial na barra"
 								},
 								{
 									"key": "seed_y",
 									"value": "200",
-									"type": "text"
+									"type": "text",
+									"description": "Coordenada Y do ponto inicial na barra"
+								},
+								{
+									"key": "seed_frame",
+									"value": "0",
+									"type": "text",
+									"description": "Frame onde o ponto foi selecionado (usa 0 para o primeiro frame)"
 								}
 							]
 						},

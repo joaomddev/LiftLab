@@ -91,12 +91,22 @@ def create_tracker(tracker_type: TrackerType = TrackerType.CSRT) -> cv2.Tracker:
     Returns:
         OpenCV Tracker object
     """
+    # In OpenCV 4.5.1+, trackers are in cv2.legacy module
     if tracker_type == TrackerType.CSRT:
-        return cv2.TrackerCSRT_create()
+        if hasattr(cv2, 'TrackerCSRT_create'):
+            return cv2.TrackerCSRT_create()
+        else:
+            return cv2.legacy.TrackerCSRT_create()
     elif tracker_type == TrackerType.KCF:
-        return cv2.TrackerKCF_create()
+        if hasattr(cv2, 'TrackerKCF_create'):
+            return cv2.TrackerKCF_create()
+        else:
+            return cv2.legacy.TrackerKCF_create()
     elif tracker_type == TrackerType.MOSSE:
-        return cv2.legacy.TrackerMOSSE_create()
+        if hasattr(cv2, 'TrackerMOSSE_create'):
+            return cv2.TrackerMOSSE_create()
+        else:
+            return cv2.legacy.TrackerMOSSE_create()
     else:
         return cv2.TrackerCSRT_create()
 
