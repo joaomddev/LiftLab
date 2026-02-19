@@ -190,3 +190,19 @@ class FullAnalysisResponse(BaseModel):
     average_angles: Optional[PoseAngles] = Field(None, description="Average joint angles")
     
     error: Optional[str] = Field(None, description="Error message if processing failed")
+
+
+class BodyAnalysisResponse(BaseModel):
+    """Response model for body analysis endpoint (full body pose, no tracking)."""
+    success: bool = Field(..., description="Whether processing was successful")
+    message: str = Field(..., description="Status message")
+    video_url: Optional[str] = Field(None, description="URL to download processed video")
+    
+    # Pose info
+    frames_processed: int = Field(default=0, description="Total frames processed")
+    frames_with_pose: int = Field(default=0, description="Frames where pose was detected")
+    pose_detection_rate: float = Field(default=0, description="Percentage of frames with pose")
+    duration_sec: float = Field(default=0, description="Video duration in seconds")
+    average_angles: Optional[PoseAngles] = Field(None, description="Average joint angles")
+    
+    error: Optional[str] = Field(None, description="Error message if processing failed")

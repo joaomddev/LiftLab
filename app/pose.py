@@ -905,3 +905,284 @@ def process_full_analysis_video(
         "fps": fps,
         "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0
     }
+
+
+def draw_full_body_skeleton(frame: np.ndarray, pose_result: PoseResult, draw_angles: bool = True) -> np.ndarray:
+    """
+    Draw FULL BODY skeleton with all connections (not just side profile).
+    
+    This version shows both sides of the body for front/back views.
+    """
+    if not pose_result.detected:
+        return frame
+    
+    output = frame.copy()
+    h, w = frame.shape[:2]
+    
+    # Create landmark lookup
+    lm_dict = {lm.name: lm for lm in pose_result.landmarks}
+    
+    # Colors (BGR format)
+    NEON_GREEN = (57, 255, 20)       # Bright neon green for lines
+    JOINT_BORDER = (0, 255, 255)     # Yellow border for circles
+    JOINT_CENTER = (0, 0, 0)         # Black center
+    ANGLE_COLOR = (0, 255, 255)      # Yellow for angle text
+    
+    # All body connections for full body view
+    connections = [
+        # Torso
+        ("left_shoulder", "right_shoulder"),
+        ("left_shoulder", "left_hip"),
+        ("right_shoulder", "right_hip"),
+        ("left_hip", "right_hip"),
+        
+        # Left arm
+        ("left_shoulder", "left_elbow"),
+        ("left_elbow", "left_wrist"),
+        
+        # Right arm
+        ("right_shoulder", "right_elbow"),
+        ("right_elbow", "right_wrist"),
+        
+        # Left leg
+        ("left_hip", "left_knee"),
+        ("left_knee", "left_ankle"),
+        
+        # Right leg
+        ("right_hip", "right_knee"),
+        ("right_knee", "right_ankle"),
+    ]
+    
+    def get_point(name: str):
+        if name in lm_dict and lm_dict[name].visibility > 0.3:
+            lm = lm_dict[name]
+            return (lm.pixel_x, lm.pixel_y)
+        return None
+    
+    # Draw all connections
+    for start_name, end_name in connections:
+        pt1 = get_point(start_name)
+        pt2 = get_point(end_name)
+        if pt1 and pt2:
+            cv2.line(output, pt1, pt2, NEON_GREEN, 4, cv2.LINE_AA)
+    
+    # Draw joint markers
+    key_joints = ["left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
+                  "left_wrist", "right_wrist", "left_hip", "right_hip",
+                  "left_knee", "right_knee", "left_ankle", "right_ankle"]
+    
+    for joint_name in key_joints:
+        pt = get_point(joint_name)
+        if pt:
+            # Bigger markers for major joints
+            is_major = "hip" in joint_name or "knee" in joint_name or "shoulder" in joint_name
+            radius_outer = 14 if is_major else 10
+            radius_inner = 10 if is_major else 7
+            
+            cv2.circle(output, pt, radius_outer, JOINT_BORDER, 2, cv2.LINE_AA)
+            cv2.circle(output, pt, radius_inner, JOINT_CENTER, -1, cv2.LINE_AA)
+            cv2.circle(output, pt, 3, JOINT_BORDER, -1, cv2.LINE_AA)
+    
+    # Draw angles if requested
+    if draw_angles and pose_result.angles:
+        def draw_angle_at_joint(joint_name: str, angle_key: str, offset_x: int, offset_y: int):
+            if angle_key in pose_result.angles and pose_result.angles[angle_key]:
+                pt = get_point(joint_name)
+                if pt:
+                    angle_val = pose_result.angles[angle_key]
+                    text = f"{int(angle_val)}"
+                    font = cv2.FONT_HERSHEY_SIMPLEX
+                    text_pos = (pt[0] + offset_x, pt[1] + offset_y)
+                    
+                    # Get text size for degree symbol
+                    (text_w, text_h), _ = cv2.getTextSize(text, font, 0.9, 2)
+                    
+                    # Shadow
+                    cv2.putText(output, text, (text_pos[0] + 2, text_pos[1] + 2),
+                                font, 0.9, (0, 0, 0), 4, cv2.LINE_AA)
+                    # Main text
+                    cv2.putText(output, text, text_pos,
+                                font, 0.9, ANGLE_COLOR, 2, cv2.LINE_AA)
+                    # Degree symbol
+                    degree_center = (text_pos[0] + text_w + 6, text_pos[1] - text_h + 6)
+                    cv2.circle(output, degree_center, 4, (0, 0, 0), 2, cv2.LINE_AA)
+                    cv2.circle(output, degree_center, 3, ANGLE_COLOR, 2, cv2.LINE_AA)
+        
+        # Draw angles at joints
+        draw_angle_at_joint("left_knee", "left_knee", 20, -10)
+        draw_angle_at_joint("right_knee", "right_knee", -60, -10)
+        draw_angle_at_joint("left_hip", "back_angle", 20, -10)
+        draw_angle_at_joint("left_elbow", "left_elbow", 20, -10)
+        draw_angle_at_joint("right_elbow", "right_elbow", -60, -10)
+    
+    # Draw Athlifyr watermark
+    watermark = "Athlifyr"
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    (text_w, _), _ = cv2.getTextSize(watermark, font, 1.0, 2)
+    cv2.putText(output, watermark, (w - text_w - 15 + 2, h - 15 + 2), font, 1.0, (0, 0, 0), 3, cv2.LINE_AA)
+    cv2.putText(output, watermark, (w - text_w - 15, h - 15), font, 1.0, ATHLIFYR_COLOR_BGR, 2, cv2.LINE_AA)
+    
+    return output
+
+
+def process_body_analysis_video(
+    input_path: str,
+    output_path: str,
+    show_angles: bool = True,
+    max_duration_sec: float = 120.0
+) -> Dict[str, Any]:
+    """
+    Process video with FULL BODY pose estimation (no barbell tracking).
+    
+    This draws the complete skeleton for any angle view (front, side, back).
+    Perfect for mobility, stretching, and general form analysis.
+    
+    Args:
+        input_path: Path to input video
+        output_path: Path to output video
+        show_angles: Whether to show angle values on video
+        max_duration_sec: Maximum video duration to process
+        
+    Returns:
+        Dictionary with processing stats
+    """
+    cap = cv2.VideoCapture(input_path)
+    if not cap.isOpened():
+        raise ValueError("Could not open video file")
+    
+    # Get video properties
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    
+    # Limit frames based on max duration
+    max_frames = int(max_duration_sec * fps)
+    frames_to_process = min(total_frames, max_frames)
+    
+    # Initialize video writer
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    out = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
+    
+    # Stats
+    frames_processed = 0
+    frames_with_pose = 0
+    all_angles = []
+    
+    # Use video mode pose estimation
+    with mp_pose.Pose(
+        static_image_mode=False,
+        model_complexity=1,
+        smooth_landmarks=True,
+        enable_segmentation=False,
+        min_detection_confidence=0.3,
+        min_tracking_confidence=0.3
+    ) as pose:
+        
+        while frames_processed < frames_to_process:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            
+            # Convert to RGB for MediaPipe
+            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            results = pose.process(rgb_frame)
+            
+            if results.pose_landmarks:
+                frames_with_pose += 1
+                
+                # Extract landmarks
+                landmarks = []
+                landmark_dict = {}
+                
+                for name, landmark_id in KEY_LANDMARKS.items():
+                    lm = results.pose_landmarks.landmark[landmark_id]
+                    landmark = Landmark(
+                        name=name,
+                        x=lm.x,
+                        y=lm.y,
+                        z=lm.z,
+                        visibility=lm.visibility,
+                        pixel_x=int(lm.x * width),
+                        pixel_y=int(lm.y * height)
+                    )
+                    landmarks.append(landmark)
+                    landmark_dict[name] = landmark
+                
+                # Calculate angles
+                angles = {}
+                if all(landmark_dict.get(k) for k in ["left_shoulder", "left_elbow", "left_wrist"]):
+                    angles["left_elbow"] = calculate_angle(
+                        landmark_dict["left_shoulder"],
+                        landmark_dict["left_elbow"],
+                        landmark_dict["left_wrist"]
+                    )
+                if all(landmark_dict.get(k) for k in ["right_shoulder", "right_elbow", "right_wrist"]):
+                    angles["right_elbow"] = calculate_angle(
+                        landmark_dict["right_shoulder"],
+                        landmark_dict["right_elbow"],
+                        landmark_dict["right_wrist"]
+                    )
+                if all(landmark_dict.get(k) for k in ["left_hip", "left_knee", "left_ankle"]):
+                    angles["left_knee"] = calculate_angle(
+                        landmark_dict["left_hip"],
+                        landmark_dict["left_knee"],
+                        landmark_dict["left_ankle"]
+                    )
+                if all(landmark_dict.get(k) for k in ["right_hip", "right_knee", "right_ankle"]):
+                    angles["right_knee"] = calculate_angle(
+                        landmark_dict["right_hip"],
+                        landmark_dict["right_knee"],
+                        landmark_dict["right_ankle"]
+                    )
+                if all(landmark_dict.get(k) for k in ["left_shoulder", "left_hip", "left_knee"]):
+                    angles["back_angle"] = calculate_angle(
+                        landmark_dict["left_shoulder"],
+                        landmark_dict["left_hip"],
+                        landmark_dict["left_knee"]
+                    )
+                
+                all_angles.append(angles)
+                
+                # Create pose result and draw FULL BODY skeleton
+                pose_result = PoseResult(
+                    detected=True,
+                    landmarks=landmarks,
+                    angles=angles
+                )
+                output_frame = draw_full_body_skeleton(frame, pose_result, draw_angles=show_angles)
+            else:
+                # No pose detected, just add watermark
+                output_frame = frame.copy()
+                h, w = frame.shape[:2]
+                watermark = "Athlifyr"
+                font = cv2.FONT_HERSHEY_SIMPLEX
+                (text_w, _), _ = cv2.getTextSize(watermark, font, 1.0, 2)
+                cv2.putText(output_frame, watermark, (w - text_w - 15 + 2, h - 15 + 2), font, 1.0, (0, 0, 0), 3)
+                cv2.putText(output_frame, watermark, (w - text_w - 15, h - 15), font, 1.0, ATHLIFYR_COLOR_BGR, 2)
+            
+            out.write(output_frame)
+            frames_processed += 1
+    
+    cap.release()
+    out.release()
+    
+    # Calculate average angles
+    avg_angles = {}
+    if all_angles:
+        angle_keys = set()
+        for a in all_angles:
+            angle_keys.update(a.keys())
+        for key in angle_keys:
+            values = [a[key] for a in all_angles if key in a]
+            if values:
+                avg_angles[key] = round(sum(values) / len(values), 1)
+    
+    return {
+        "frames_processed": frames_processed,
+        "frames_with_pose": frames_with_pose,
+        "pose_detection_rate": round(frames_with_pose / frames_processed * 100, 1) if frames_processed > 0 else 0,
+        "average_angles": avg_angles,
+        "fps": fps,
+        "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0
+    }
