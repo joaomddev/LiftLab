@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from .models import (
-    HealthResponse, PoseAngles,
+    HealthResponse, PoseAngles, Skeleton3D, Landmark3D, SkeletonBone,
     FullAnalysisResponse, BodyAnalysisResponse
 )
 from .processing import OUTPUT_DIR, cleanup_old_files
@@ -365,6 +365,43 @@ async def analyze_body(
         if stats.get("average_angles"):
             avg_angles = PoseAngles(**stats["average_angles"])
         
+        # Convert skeleton frames to Pydantic models
+        skeleton_frames_models = []
+        for sf in stats.get("skeleton_frames", []):
+            landmarks_3d = [
+                Landmark3D(
+                    name=lm["name"],
+                    index=lm["index"],
+                    x=lm["x"],
+                    y=lm["y"],
+                    z=lm["z"],
+                    visibility=lm["visibility"],
+                    pixel_x=lm["pixel_x"],
+                    pixel_y=lm["pixel_y"],
+                    world_x=lm.get("world_x"),
+                    world_y=lm.get("world_y"),
+                    world_z=lm.get("world_z"),
+                )
+                for lm in sf.get("landmarks", [])
+            ]
+            bones = [
+                SkeletonBone(
+                    start_index=b["start_index"],
+                    end_index=b["end_index"],
+                    start_name=b["start_name"],
+                    end_name=b["end_name"],
+                )
+                for b in sf.get("bones", [])
+            ]
+            skeleton_frames_models.append(
+                Skeleton3D(
+                    landmarks=landmarks_3d,
+                    bones=bones,
+                    frame_width=sf.get("frame_width", 0),
+                    frame_height=sf.get("frame_height", 0),
+                )
+            )
+        
         # Schedule cleanup
         background_tasks.add_task(cleanup_old_files, OUTPUT_DIR, 1.0)
         
@@ -376,7 +413,8 @@ async def analyze_body(
             frames_with_pose=stats["frames_with_pose"],
             pose_detection_rate=stats["pose_detection_rate"],
             duration_sec=stats["duration_sec"],
-            average_angles=avg_angles
+            average_angles=avg_angles,
+            skeleton_frames=skeleton_frames_models
         )
         
     except HTTPException:

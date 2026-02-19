@@ -131,7 +131,7 @@ GET /health
 
 ### POST /analyze/body
 
-🦴 **Análise Corporal** - Apenas pose estimation sem tracking de barra.
+🦴 **Análise Corporal** - Pose estimation completa com **dados 3D para renderização no frontend**.
 
 #### Parâmetros (multipart/form-data)
 
@@ -157,18 +157,49 @@ GET /health
   "average_angles": {
     "left_knee": 170.5,
     "right_knee": 168.2,
-    "left_hip": 175.8,
-    "right_hip": 174.3,
-    "left_elbow": 165.0,
-    "right_elbow": 163.5,
-    "left_shoulder": 90.2,
-    "right_shoulder": 88.7,
-    "left_ankle": 92.1,
-    "right_ankle": 91.5,
-    "torso_inclination": 5.2
-  }
+    "back_angle": 175.8
+  },
+  "skeleton_frames": [
+    {
+      "frame_width": 1920,
+      "frame_height": 1080,
+      "landmarks": [
+        {
+          "name": "nose",
+          "index": 0,
+          "x": 0.5234,
+          "y": 0.1823,
+          "z": -0.0145,
+          "visibility": 0.998,
+          "pixel_x": 1005,
+          "pixel_y": 197,
+          "world_x": 0.0234,
+          "world_y": -0.4521,
+          "world_z": 0.8923
+        }
+      ],
+      "bones": [
+        {
+          "start_index": 11,
+          "end_index": 12,
+          "start_name": "left_shoulder",
+          "end_name": "right_shoulder"
+        }
+      ]
+    }
+  ]
 }
 ```
+
+#### Dados 3D para Renderização
+
+O campo `skeleton_frames` contém dados 3D completos para cada frame, permitindo:
+
+- 🎮 **Renderização 3D** no frontend com Three.js, SceneKit, ou OpenGL
+- 🔄 **Reprodução da animação** frame a frame
+- 📐 **Visualização multi-ângulo** - rodar o modelo 3D livremente
+
+> 📖 **Guia completo:** Ver [3D_SKELETON_GUIDE.md](./3D_SKELETON_GUIDE.md) para implementações em Three.js, Swift e Kotlin.
 
 #### Ideal Para
 
@@ -176,7 +207,7 @@ GET /health
 - 🤸 **Mobilidade** - Analisar amplitude de movimento
 - 💪 **Stretching** - Ver ângulos de extensão
 - 📐 **Form Check** - Análise de postura geral
-- 🏃 **Cardio** - Movimento em qualquer ângulo
+- � **Visualização 3D** - Avatar animado no frontend
 
 ---
 

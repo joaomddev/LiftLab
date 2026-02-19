@@ -116,8 +116,43 @@ class DetectionResponse(BaseModel):
 
 # Pose Estimation Models
 
+class Landmark3D(BaseModel):
+    """A single body landmark with full 3D coordinates."""
+    name: str = Field(..., description="Landmark name (e.g., 'left_shoulder')")
+    index: int = Field(..., description="MediaPipe landmark index (0-32)")
+    # Normalized coordinates (0-1 range)
+    x: float = Field(..., description="Normalized X coordinate (0-1, left to right)")
+    y: float = Field(..., description="Normalized Y coordinate (0-1, top to bottom)")
+    z: float = Field(..., description="Depth relative to hips (negative = closer to camera)")
+    visibility: float = Field(..., ge=0, le=1, description="Visibility confidence (0-1)")
+    # Pixel coordinates for 2D overlay
+    pixel_x: int = Field(..., description="Pixel X coordinate")
+    pixel_y: int = Field(..., description="Pixel Y coordinate")
+    # World coordinates (meters, real-world scale when available)
+    world_x: Optional[float] = Field(None, description="World X coordinate in meters")
+    world_y: Optional[float] = Field(None, description="World Y coordinate in meters")
+    world_z: Optional[float] = Field(None, description="World Z coordinate in meters")
+
+
+class SkeletonBone(BaseModel):
+    """A bone connection between two landmarks."""
+    start_index: int = Field(..., description="Start landmark index")
+    end_index: int = Field(..., description="End landmark index")
+    start_name: str = Field(..., description="Start landmark name")
+    end_name: str = Field(..., description="End landmark name")
+
+
+class Skeleton3D(BaseModel):
+    """Complete 3D skeleton data for frontend rendering."""
+    landmarks: List[Landmark3D] = Field(default_factory=list, description="All body landmarks with 3D coordinates")
+    bones: List[SkeletonBone] = Field(default_factory=list, description="Bone connections for rendering skeleton")
+    # Metadata for proper scaling
+    frame_width: int = Field(..., description="Original frame width in pixels")
+    frame_height: int = Field(..., description="Original frame height in pixels")
+    
+    
 class PoseLandmark(BaseModel):
-    """A single body landmark."""
+    """A single body landmark (legacy, use Landmark3D for 3D rendering)."""
     name: str = Field(..., description="Landmark name (e.g., 'left_shoulder')")
     x: float = Field(..., description="Normalized X coordinate (0-1)")
     y: float = Field(..., description="Normalized Y coordinate (0-1)")
@@ -189,6 +224,9 @@ class FullAnalysisResponse(BaseModel):
     duration_sec: float = Field(default=0, description="Video duration in seconds")
     average_angles: Optional[PoseAngles] = Field(None, description="Average joint angles")
     
+    # 3D skeleton data for frontend rendering (per-frame data)
+    skeleton_frames: List[Skeleton3D] = Field(default_factory=list, description="3D skeleton data for each frame (for frontend 3D rendering)")
+    
     error: Optional[str] = Field(None, description="Error message if processing failed")
 
 
@@ -204,5 +242,8 @@ class BodyAnalysisResponse(BaseModel):
     pose_detection_rate: float = Field(default=0, description="Percentage of frames with pose")
     duration_sec: float = Field(default=0, description="Video duration in seconds")
     average_angles: Optional[PoseAngles] = Field(None, description="Average joint angles")
+    
+    # 3D skeleton data for frontend rendering (per-frame data)
+    skeleton_frames: List[Skeleton3D] = Field(default_factory=list, description="3D skeleton data for each frame (for frontend 3D rendering)")
     
     error: Optional[str] = Field(None, description="Error message if processing failed")

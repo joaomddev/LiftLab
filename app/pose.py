@@ -81,6 +81,98 @@ KEY_LANDMARKS = {
     "right_foot_index": mp_pose.PoseLandmark.RIGHT_FOOT_INDEX,
 }
 
+# ============================================================
+# 3D SKELETON BONES - Connections for Three.js rendering
+# ============================================================
+# Each tuple is (start_landmark_index, end_landmark_index)
+# Based on MediaPipe Pose landmark indices
+
+SKELETON_BONES = [
+    # Face
+    (0, 1),   # nose -> left_eye_inner
+    (0, 4),   # nose -> right_eye_inner
+    (1, 2),   # left_eye_inner -> left_eye
+    (2, 3),   # left_eye -> left_eye_outer
+    (4, 5),   # right_eye_inner -> right_eye
+    (5, 6),   # right_eye -> right_eye_outer
+    (3, 7),   # left_eye_outer -> left_ear
+    (6, 8),   # right_eye_outer -> right_ear
+    (9, 10),  # mouth_left -> mouth_right
+    
+    # Torso
+    (11, 12), # left_shoulder -> right_shoulder
+    (11, 23), # left_shoulder -> left_hip
+    (12, 24), # right_shoulder -> right_hip
+    (23, 24), # left_hip -> right_hip
+    
+    # Left arm
+    (11, 13), # left_shoulder -> left_elbow
+    (13, 15), # left_elbow -> left_wrist
+    (15, 17), # left_wrist -> left_pinky
+    (15, 19), # left_wrist -> left_index
+    (15, 21), # left_wrist -> left_thumb
+    (17, 19), # left_pinky -> left_index
+    
+    # Right arm
+    (12, 14), # right_shoulder -> right_elbow
+    (14, 16), # right_elbow -> right_wrist
+    (16, 18), # right_wrist -> right_pinky
+    (16, 20), # right_wrist -> right_index
+    (16, 22), # right_wrist -> right_thumb
+    (18, 20), # right_pinky -> right_index
+    
+    # Left leg
+    (23, 25), # left_hip -> left_knee
+    (25, 27), # left_knee -> left_ankle
+    (27, 29), # left_ankle -> left_heel
+    (27, 31), # left_ankle -> left_foot_index
+    (29, 31), # left_heel -> left_foot_index
+    
+    # Right leg
+    (24, 26), # right_hip -> right_knee
+    (26, 28), # right_knee -> right_ankle
+    (28, 30), # right_ankle -> right_heel
+    (28, 32), # right_ankle -> right_foot_index
+    (30, 32), # right_heel -> right_foot_index
+]
+
+# Landmark names by index (MediaPipe Pose)
+LANDMARK_NAMES = [
+    "nose",
+    "left_eye_inner",
+    "left_eye",
+    "left_eye_outer",
+    "right_eye_inner",
+    "right_eye",
+    "right_eye_outer",
+    "left_ear",
+    "right_ear",
+    "mouth_left",
+    "mouth_right",
+    "left_shoulder",
+    "right_shoulder",
+    "left_elbow",
+    "right_elbow",
+    "left_wrist",
+    "right_wrist",
+    "left_pinky",
+    "right_pinky",
+    "left_index",
+    "right_index",
+    "left_thumb",
+    "right_thumb",
+    "left_hip",
+    "right_hip",
+    "left_knee",
+    "right_knee",
+    "left_ankle",
+    "right_ankle",
+    "left_heel",
+    "right_heel",
+    "left_foot_index",
+    "right_foot_index",
+]
+
 
 # ============================================================
 # SHARED DRAWING UTILITIES - Used by both endpoints for consistency
@@ -197,6 +289,11 @@ class Landmark:
     visibility: float  # 0-1 confidence
     pixel_x: int = 0  # Actual pixel coordinate
     pixel_y: int = 0  # Actual pixel coordinate
+    index: int = 0    # MediaPipe landmark index
+    # World coordinates (meters) - available when using world landmarks
+    world_x: Optional[float] = None
+    world_y: Optional[float] = None
+    world_z: Optional[float] = None
 
 
 @dataclass 
@@ -205,6 +302,8 @@ class PoseResult:
     detected: bool
     landmarks: List[Landmark] = field(default_factory=list)
     angles: Dict[str, float] = field(default_factory=dict)
+    frame_width: int = 0
+    frame_height: int = 0
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON response."""
@@ -224,6 +323,83 @@ class PoseResult:
             ],
             "angles": {k: round(v, 1) for k, v in self.angles.items()}
         }
+    
+    def to_skeleton_3d(self) -> Dict[str, Any]:
+        """Convert to Skeleton3D format for frontend 3D rendering."""
+        landmarks_3d = []
+        for lm in self.landmarks:
+            landmarks_3d.append({
+                "name": lm.name,
+                "index": lm.index,
+                "x": round(lm.x, 4),
+                "y": round(lm.y, 4),
+                "z": round(lm.z, 4),
+                "visibility": round(lm.visibility, 3),
+                "pixel_x": lm.pixel_x,
+                "pixel_y": lm.pixel_y,
+                "world_x": round(lm.world_x, 4) if lm.world_x is not None else None,
+                "world_y": round(lm.world_y, 4) if lm.world_y is not None else None,
+                "world_z": round(lm.world_z, 4) if lm.world_z is not None else None,
+            })
+        
+        bones = []
+        for start_idx, end_idx in SKELETON_BONES:
+            bones.append({
+                "start_index": start_idx,
+                "end_index": end_idx,
+                "start_name": LANDMARK_NAMES[start_idx],
+                "end_name": LANDMARK_NAMES[end_idx],
+            })
+        
+        return {
+            "landmarks": landmarks_3d,
+            "bones": bones,
+            "frame_width": self.frame_width,
+            "frame_height": self.frame_height,
+        }
+
+
+def extract_all_landmarks_3d(results, width: int, height: int) -> List[Landmark]:
+    """
+    Extract ALL 33 MediaPipe landmarks with full 3D data.
+    
+    Args:
+        results: MediaPipe pose results
+        width: Frame width in pixels
+        height: Frame height in pixels
+        
+    Returns:
+        List of all 33 Landmark objects with 3D coordinates
+    """
+    landmarks = []
+    
+    if not results or not results.pose_landmarks:
+        return landmarks
+    
+    # Get world landmarks if available (real-world 3D coordinates in meters)
+    world_landmarks = results.pose_world_landmarks.landmark if results.pose_world_landmarks else None
+    
+    for i, lm in enumerate(results.pose_landmarks.landmark):
+        world_x = world_landmarks[i].x if world_landmarks else None
+        world_y = world_landmarks[i].y if world_landmarks else None
+        world_z = world_landmarks[i].z if world_landmarks else None
+        
+        landmark = Landmark(
+            name=LANDMARK_NAMES[i] if i < len(LANDMARK_NAMES) else f"landmark_{i}",
+            x=lm.x,
+            y=lm.y,
+            z=lm.z,
+            visibility=lm.visibility,
+            pixel_x=int(lm.x * width),
+            pixel_y=int(lm.y * height),
+            index=i,
+            world_x=world_x,
+            world_y=world_y,
+            world_z=world_z,
+        )
+        landmarks.append(landmark)
+    
+    return landmarks
 
 
 def calculate_angle(a: Landmark, b: Landmark, c: Landmark) -> float:
@@ -1069,6 +1245,7 @@ def process_body_analysis_video(
     frames_processed = 0
     frames_with_pose = 0
     all_angles = []
+    skeleton_frames = []  # Store 3D skeleton data for each frame
     
     # Use video mode pose estimation
     with mp_pose.Pose(
@@ -1092,23 +1269,11 @@ def process_body_analysis_video(
             if results.pose_landmarks:
                 frames_with_pose += 1
                 
-                # Extract landmarks
-                landmarks = []
-                landmark_dict = {}
+                # Extract ALL 33 landmarks with full 3D data
+                all_landmarks = extract_all_landmarks_3d(results, width, height)
                 
-                for name, landmark_id in KEY_LANDMARKS.items():
-                    lm = results.pose_landmarks.landmark[landmark_id]
-                    landmark = Landmark(
-                        name=name,
-                        x=lm.x,
-                        y=lm.y,
-                        z=lm.z,
-                        visibility=lm.visibility,
-                        pixel_x=int(lm.x * width),
-                        pixel_y=int(lm.y * height)
-                    )
-                    landmarks.append(landmark)
-                    landmark_dict[name] = landmark
+                # Also extract key landmarks for angle calculation (legacy compatibility)
+                landmark_dict = {lm.name: lm for lm in all_landmarks}
                 
                 # Calculate angles
                 angles = {}
@@ -1145,15 +1310,38 @@ def process_body_analysis_video(
                 
                 all_angles.append(angles)
                 
-                # Create pose result and draw FULL BODY skeleton
+                # Create pose result with ALL landmarks for drawing
+                # Filter to key landmarks for drawing (legacy behavior)
+                key_landmarks = [lm for lm in all_landmarks if lm.name in KEY_LANDMARKS]
                 pose_result = PoseResult(
                     detected=True,
-                    landmarks=landmarks,
-                    angles=angles
+                    landmarks=key_landmarks,
+                    angles=angles,
+                    frame_width=width,
+                    frame_height=height
                 )
+                
+                # Store full 3D skeleton data for this frame
+                full_pose_result = PoseResult(
+                    detected=True,
+                    landmarks=all_landmarks,
+                    angles=angles,
+                    frame_width=width,
+                    frame_height=height
+                )
+                skeleton_frames.append(full_pose_result.to_skeleton_3d())
+                
                 output_frame = draw_full_body_skeleton(frame, pose_result, draw_angles=show_angles)
             else:
-                # No pose detected, just add watermark
+                # No pose detected - add empty skeleton frame
+                skeleton_frames.append({
+                    "landmarks": [],
+                    "bones": [],
+                    "frame_width": width,
+                    "frame_height": height,
+                })
+                
+                # Just add watermark
                 output_frame = frame.copy()
                 h, w = frame.shape[:2]
                 watermark = "Athlifyr"
@@ -1185,5 +1373,6 @@ def process_body_analysis_video(
         "pose_detection_rate": round(frames_with_pose / frames_processed * 100, 1) if frames_processed > 0 else 0,
         "average_angles": avg_angles,
         "fps": fps,
-        "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0
+        "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0,
+        "skeleton_frames": skeleton_frames,  # 3D skeleton data for each frame
     }
