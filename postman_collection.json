@@ -558,6 +558,80 @@
           "response": []
         },
         {
+          "name": "Pose - Full Video (Railway)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "video",
+                  "type": "file",
+                  "src": "",
+                  "description": "Seleciona o ficheiro de vídeo"
+                },
+                {
+                  "key": "show_angles",
+                  "value": "false",
+                  "type": "text",
+                  "description": "Mostrar ângulos no vídeo (pode ficar confuso)"
+                },
+                {
+                  "key": "max_duration_sec",
+                  "value": "60",
+                  "type": "text",
+                  "description": "Duração máxima do vídeo a processar (segundos)"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/pose/video",
+              "host": ["{{railway_url}}"],
+              "path": ["pose", "video"]
+            },
+            "description": "Processa o VÍDEO TODO e desenha o esqueleto em cada frame! Retorna URL para download."
+          },
+          "response": []
+        },
+        {
+          "name": "Pose - Full Video (Local)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "video",
+                  "type": "file",
+                  "src": "",
+                  "description": "Seleciona o ficheiro de vídeo"
+                },
+                {
+                  "key": "show_angles",
+                  "value": "false",
+                  "type": "text",
+                  "description": "Mostrar ângulos no vídeo"
+                },
+                {
+                  "key": "max_duration_sec",
+                  "value": "60",
+                  "type": "text",
+                  "description": "Duração máxima"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/pose/video",
+              "host": ["{{base_url}}"],
+              "path": ["pose", "video"]
+            },
+            "description": "Processa vídeo todo com pose (local)"
+          },
+          "response": []
+        },
+        {
           "name": "Pose - Analyze (Local)",
           "request": {
             "method": "POST",

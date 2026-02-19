@@ -151,3 +151,16 @@ class PoseResponse(BaseModel):
     landmarks: List[PoseLandmark] = Field(default_factory=list, description="Body landmarks")
     angles: Optional[PoseAngles] = Field(None, description="Calculated joint angles")
     error: Optional[str] = Field(None, description="Error message if estimation failed")
+
+
+class PoseVideoResponse(BaseModel):
+    """Response model for pose video processing endpoint."""
+    success: bool = Field(..., description="Whether processing was successful")
+    message: str = Field(..., description="Status message")
+    video_url: Optional[str] = Field(None, description="URL to download processed video")
+    frames_processed: int = Field(..., description="Total frames processed")
+    frames_with_pose: int = Field(..., description="Frames where pose was detected")
+    pose_detection_rate: float = Field(..., description="Percentage of frames with pose")
+    duration_sec: float = Field(..., description="Video duration in seconds")
+    average_angles: Optional[PoseAngles] = Field(None, description="Average joint angles")
+    error: Optional[str] = Field(None, description="Error message if processing failed")

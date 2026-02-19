@@ -15,11 +15,11 @@ from .models import (
     TrackingMetadata, TrackingResponse, HealthResponse,
     TrackingDirection, OverlayType,
     DetectionResponse, DetectedPlate, BoundingBox, SeedPoint,
-    PoseResponse, PoseLandmark, PoseAngles
+    PoseResponse, PoseLandmark, PoseAngles, PoseVideoResponse
 )
 from .processing import process_video, OUTPUT_DIR, cleanup_old_files
 from .detection import detect_plate_at_click, draw_detection_preview, find_circle_at_point
-from .pose import estimate_pose, draw_pose_skeleton, draw_pose_simple
+from .pose import estimate_pose, draw_pose_skeleton, draw_pose_simple, process_pose_video
 
 
 # Application metadata
@@ -772,6 +772,116 @@ async def pose_preview(
         raise HTTPException(
             status_code=500,
             detail=f"Pose preview error: {str(e)}"
+        )
+    finally:
+        if temp_video_path and os.path.exists(temp_video_path):
+            try:
+                os.unlink(temp_video_path)
+            except Exception:
+                pass
+
+
+@app.post("/pose/video", response_model=PoseVideoResponse)
+async def pose_video(
+    background_tasks: BackgroundTasks,
+    video: UploadFile = File(..., description="Video file (mp4, mov, avi)"),
+    show_angles: bool = Form(False, description="Show angle values on video"),
+    max_duration_sec: Optional[float] = Form(60.0, gt=0, le=120, description="Max video duration (seconds)")
+):
+    """
+    Process entire video with pose estimation.
+    
+    Analyzes every frame and draws the skeleton/stick figure on each one.
+    Perfect for form analysis in CrossFit, weightlifting, etc.
+    
+    ## Parameters
+    - **video**: Video file (mp4, mov, avi, mkv, webm)
+    - **show_angles**: Show joint angle values on the video (default: false)
+    - **max_duration_sec**: Maximum video duration to process (default: 60s, max: 120s)
+    
+    ## Returns
+    JSON response with:
+    - **video_url**: URL to download the processed video with skeleton overlay
+    - **frames_with_pose**: Number of frames where pose was detected
+    - **pose_detection_rate**: Percentage of successful pose detection
+    - **average_angles**: Average joint angles throughout the video
+    
+    ## Output Video
+    The video will show:
+    - Golden skeleton connecting all joints
+    - Athlifyr watermark on bottom right
+    - Optional: angle values for each joint
+    """
+    # Validate file extension
+    if video.filename:
+        ext = Path(video.filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type: {ext}. Allowed: {', '.join(ALLOWED_EXTENSIONS)}"
+            )
+    
+    temp_video_path = None
+    try:
+        # Read video content
+        content = await video.read()
+        
+        # Check file size
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File too large. Maximum size: {MAX_FILE_SIZE // (1024*1024)} MB"
+            )
+        
+        # Save to temp file
+        suffix = Path(video.filename).suffix if video.filename else ".mp4"
+        fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
+        try:
+            os.write(fd, content)
+        finally:
+            os.close(fd)
+        
+        # Generate output filename
+        import uuid
+        output_filename = f"pose_{uuid.uuid4().hex[:8]}.mp4"
+        output_path = str(OUTPUT_DIR / output_filename)
+        
+        # Process video with pose estimation
+        stats = process_pose_video(
+            input_path=temp_video_path,
+            output_path=output_path,
+            show_angles=show_angles,
+            max_duration_sec=max_duration_sec or 60.0
+        )
+        
+        # Build video URL
+        video_url = f"/download/{output_filename}"
+        
+        # Convert average angles to PoseAngles model
+        avg_angles = None
+        if stats.get("average_angles"):
+            avg_angles = PoseAngles(**stats["average_angles"])
+        
+        # Schedule cleanup
+        background_tasks.add_task(cleanup_old_files, OUTPUT_DIR, 1.0)
+        
+        return PoseVideoResponse(
+            success=True,
+            message=f"Pose video processed successfully. {stats['frames_with_pose']}/{stats['frames_processed']} frames with pose detected.",
+            video_url=video_url,
+            frames_processed=stats["frames_processed"],
+            frames_with_pose=stats["frames_with_pose"],
+            pose_detection_rate=stats["pose_detection_rate"],
+            duration_sec=stats["duration_sec"],
+            average_angles=avg_angles
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Pose video processing error: {str(e)}"
         )
     finally:
         if temp_video_path and os.path.exists(temp_video_path):

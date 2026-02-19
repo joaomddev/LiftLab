@@ -136,20 +136,57 @@ def estimate_pose(frame: np.ndarray) -> PoseResult:
     Returns:
         PoseResult with landmarks and angles
     """
-    # Convert BGR to RGB for MediaPipe
-    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     h, w = frame.shape[:2]
     
-    # Run pose detection
-    with mp_pose.Pose(
-        static_image_mode=True,
-        model_complexity=2,  # 0, 1, or 2 (higher = more accurate but slower)
-        enable_segmentation=False,
-        min_detection_confidence=0.5
-    ) as pose:
-        results = pose.process(rgb_frame)
+    # Try with original and enhanced images
+    images_to_try = []
     
-    if not results.pose_landmarks:
+    # 1. Original image
+    images_to_try.append(frame)
+    
+    # 2. Enhanced contrast/brightness
+    enhanced = cv2.convertScaleAbs(frame, alpha=1.2, beta=10)
+    images_to_try.append(enhanced)
+    
+    # 3. Histogram equalization (helps with poor lighting)
+    lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
+    l, a, b = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    l = clahe.apply(l)
+    enhanced_lab = cv2.merge([l, a, b])
+    enhanced2 = cv2.cvtColor(enhanced_lab, cv2.COLOR_LAB2BGR)
+    images_to_try.append(enhanced2)
+    
+    results = None
+    found = False
+    
+    for img in images_to_try:
+        if found:
+            break
+            
+        # Convert BGR to RGB for MediaPipe
+        rgb_frame = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        
+        # Try different model complexities if detection fails
+        for model_complexity in [1, 2, 0]:  # Try medium first, then high, then fast
+            if found:
+                break
+                
+            for min_confidence in [0.3, 0.2, 0.1]:  # Try progressively lower thresholds
+                with mp_pose.Pose(
+                    static_image_mode=True,
+                    model_complexity=model_complexity,
+                    enable_segmentation=False,
+                    min_detection_confidence=min_confidence,
+                    min_tracking_confidence=0.3
+                ) as pose:
+                    results = pose.process(rgb_frame)
+                    
+                    if results.pose_landmarks:
+                        found = True
+                        break
+    
+    if not results or not results.pose_landmarks:
         return PoseResult(detected=False)
     
     # Extract key landmarks
@@ -404,3 +441,166 @@ def draw_pose_simple(
         Frame with skeleton drawn
     """
     return draw_pose_skeleton(frame, pose_result, draw_angles=False)
+
+
+def process_pose_video(
+    input_path: str,
+    output_path: str,
+    show_angles: bool = False,
+    max_duration_sec: float = 120.0
+) -> Dict[str, Any]:
+    """
+    Process entire video with pose estimation, drawing skeleton on each frame.
+    
+    Args:
+        input_path: Path to input video
+        output_path: Path to output video
+        show_angles: Whether to show angle values on video
+        max_duration_sec: Maximum video duration to process
+        
+    Returns:
+        Dictionary with processing stats
+    """
+    cap = cv2.VideoCapture(input_path)
+    if not cap.isOpened():
+        raise ValueError("Could not open video file")
+    
+    # Get video properties
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    
+    # Limit frames based on max duration
+    max_frames = int(max_duration_sec * fps)
+    frames_to_process = min(total_frames, max_frames)
+    
+    # Initialize video writer
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    out = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
+    
+    # Stats
+    frames_processed = 0
+    frames_with_pose = 0
+    all_angles = []
+    
+    # Use video mode pose estimation (faster, with tracking)
+    with mp_pose.Pose(
+        static_image_mode=False,  # Video mode - uses tracking
+        model_complexity=1,
+        smooth_landmarks=True,
+        enable_segmentation=False,
+        min_detection_confidence=0.3,
+        min_tracking_confidence=0.3
+    ) as pose:
+        
+        while frames_processed < frames_to_process:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            
+            # Convert to RGB for MediaPipe
+            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            results = pose.process(rgb_frame)
+            
+            if results.pose_landmarks:
+                frames_with_pose += 1
+                
+                # Extract landmarks for this frame
+                landmarks = []
+                landmark_dict = {}
+                
+                for name, landmark_id in KEY_LANDMARKS.items():
+                    lm = results.pose_landmarks.landmark[landmark_id]
+                    landmark = Landmark(
+                        name=name,
+                        x=lm.x,
+                        y=lm.y,
+                        z=lm.z,
+                        visibility=lm.visibility,
+                        pixel_x=int(lm.x * width),
+                        pixel_y=int(lm.y * height)
+                    )
+                    landmarks.append(landmark)
+                    landmark_dict[name] = landmark
+                
+                # Calculate angles
+                angles = {}
+                
+                # Left elbow
+                if all(landmark_dict.get(k) for k in ["left_shoulder", "left_elbow", "left_wrist"]):
+                    angles["left_elbow"] = calculate_angle(
+                        landmark_dict["left_shoulder"],
+                        landmark_dict["left_elbow"],
+                        landmark_dict["left_wrist"]
+                    )
+                
+                # Left knee
+                if all(landmark_dict.get(k) for k in ["left_hip", "left_knee", "left_ankle"]):
+                    angles["left_knee"] = calculate_angle(
+                        landmark_dict["left_hip"],
+                        landmark_dict["left_knee"],
+                        landmark_dict["left_ankle"]
+                    )
+                
+                # Right knee
+                if all(landmark_dict.get(k) for k in ["right_hip", "right_knee", "right_ankle"]):
+                    angles["right_knee"] = calculate_angle(
+                        landmark_dict["right_hip"],
+                        landmark_dict["right_knee"],
+                        landmark_dict["right_ankle"]
+                    )
+                
+                # Back angle
+                if all(landmark_dict.get(k) for k in ["left_shoulder", "left_hip", "left_knee"]):
+                    angles["back_angle"] = calculate_angle(
+                        landmark_dict["left_shoulder"],
+                        landmark_dict["left_hip"],
+                        landmark_dict["left_knee"]
+                    )
+                
+                all_angles.append(angles)
+                
+                # Create pose result and draw
+                pose_result = PoseResult(
+                    detected=True,
+                    landmarks=landmarks,
+                    angles=angles
+                )
+                output_frame = draw_pose_skeleton(frame, pose_result, draw_angles=show_angles)
+            else:
+                # No pose detected, just add watermark
+                output_frame = frame.copy()
+                h, w = frame.shape[:2]
+                watermark = "Athlifyr"
+                font = cv2.FONT_HERSHEY_SIMPLEX
+                (text_w, _), _ = cv2.getTextSize(watermark, font, 1.0, 2)
+                cv2.putText(output_frame, watermark, (w - text_w - 15 + 2, h - 15 + 2), font, 1.0, (0, 0, 0), 3)
+                cv2.putText(output_frame, watermark, (w - text_w - 15, h - 15), font, 1.0, ATHLIFYR_COLOR_BGR, 2)
+            
+            out.write(output_frame)
+            frames_processed += 1
+    
+    cap.release()
+    out.release()
+    
+    # Calculate average angles
+    avg_angles = {}
+    if all_angles:
+        angle_keys = set()
+        for a in all_angles:
+            angle_keys.update(a.keys())
+        
+        for key in angle_keys:
+            values = [a[key] for a in all_angles if key in a]
+            if values:
+                avg_angles[key] = round(sum(values) / len(values), 1)
+    
+    return {
+        "frames_processed": frames_processed,
+        "frames_with_pose": frames_with_pose,
+        "pose_detection_rate": round(frames_with_pose / frames_processed * 100, 1) if frames_processed > 0 else 0,
+        "average_angles": avg_angles,
+        "fps": fps,
+        "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0
+    }
