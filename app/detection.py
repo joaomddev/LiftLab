@@ -253,3 +253,79 @@ def detect_plate_at_click(
         result["message"] = "No circular plate detected at click point. Using click coordinates directly."
     
     return result
+
+
+def draw_detection_preview(
+    frame: np.ndarray,
+    click_x: int,
+    click_y: int,
+    plate: Optional[DetectedPlate] = None
+) -> np.ndarray:
+    """
+    Draw detection visualization on frame.
+    
+    Args:
+        frame: Input frame (BGR)
+        click_x: X coordinate where user clicked
+        click_y: Y coordinate where user clicked
+        plate: Detected plate (if any)
+        
+    Returns:
+        Frame with visualization drawn
+    """
+    # Make a copy to not modify original
+    output = frame.copy()
+    
+    # Colors (BGR)
+    CLICK_COLOR = (0, 0, 255)      # Red - where user clicked
+    CIRCLE_COLOR = (0, 255, 0)     # Green - detected circle
+    CENTER_COLOR = (255, 0, 255)   # Magenta - center of circle
+    TEXT_COLOR = (255, 255, 255)   # White
+    
+    # Draw click point (red X)
+    size = 15
+    thickness = 3
+    cv2.line(output, (click_x - size, click_y - size), (click_x + size, click_y + size), CLICK_COLOR, thickness)
+    cv2.line(output, (click_x - size, click_y + size), (click_x + size, click_y - size), CLICK_COLOR, thickness)
+    
+    # Add label for click point
+    cv2.putText(output, "Click", (click_x + 20, click_y - 10), 
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, CLICK_COLOR, 2)
+    
+    if plate:
+        # Draw detected circle (green)
+        cv2.circle(output, (plate.center_x, plate.center_y), plate.radius, CIRCLE_COLOR, 3)
+        
+        # Draw center point (magenta dot)
+        cv2.circle(output, (plate.center_x, plate.center_y), 8, CENTER_COLOR, -1)
+        cv2.circle(output, (plate.center_x, plate.center_y), 8, (0, 0, 0), 2)
+        
+        # Add label for center
+        cv2.putText(output, f"Center ({plate.center_x}, {plate.center_y})", 
+                    (plate.center_x + 20, plate.center_y + 10),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, CENTER_COLOR, 2)
+        
+        # Add radius info
+        cv2.putText(output, f"Radius: {plate.radius}px", 
+                    (plate.center_x - plate.radius, plate.center_y - plate.radius - 15),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, CIRCLE_COLOR, 2)
+        
+        # Draw line from click to center
+        cv2.line(output, (click_x, click_y), (plate.center_x, plate.center_y), 
+                 (255, 255, 0), 2, cv2.LINE_AA)
+    else:
+        # No detection - show message
+        cv2.putText(output, "No circle detected", (click_x + 20, click_y + 30),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 165, 255), 2)
+    
+    # Add legend in top-left corner
+    y_offset = 30
+    cv2.putText(output, "Legend:", (10, y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.6, TEXT_COLOR, 2)
+    y_offset += 25
+    cv2.putText(output, "X = Your click", (10, y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, CLICK_COLOR, 2)
+    y_offset += 20
+    cv2.putText(output, "O = Detected circle", (10, y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, CIRCLE_COLOR, 2)
+    y_offset += 20
+    cv2.putText(output, "* = Center (seed point)", (10, y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, CENTER_COLOR, 2)
+    
+    return output

@@ -17,7 +17,7 @@ from .models import (
     DetectionResponse, DetectedPlate, BoundingBox, SeedPoint
 )
 from .processing import process_video, OUTPUT_DIR, cleanup_old_files
-from .detection import detect_plate_at_click
+from .detection import detect_plate_at_click, draw_detection_preview, find_circle_at_point
 
 
 # Application metadata
@@ -327,6 +327,119 @@ async def detect_barbell(
             detected=result["detected"],
             plate=plate,
             seed_point=seed
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Detection error: {str(e)}"
+        )
+    finally:
+        # Clean up temp file
+        if temp_video_path and os.path.exists(temp_video_path):
+            try:
+                os.unlink(temp_video_path)
+            except Exception:
+                pass
+
+
+@app.post("/detect/preview")
+async def detect_barbell_preview(
+    video: UploadFile = File(..., description="Video file (mp4, mov, avi)"),
+    click_x: int = Form(..., ge=0, description="X coordinate where user clicked"),
+    click_y: int = Form(..., ge=0, description="Y coordinate where user clicked"),
+    frame_index: Optional[int] = Form(None, ge=0, description="Frame index to analyze (default: 0)"),
+    time_ms: Optional[int] = Form(None, ge=0, description="Timestamp in ms to analyze")
+):
+    """
+    Detect weight plate and return a preview IMAGE showing the detection.
+    
+    Returns a JPEG image with:
+    - Red X: where you clicked
+    - Green circle: detected plate
+    - Magenta dot: center of plate (seed point for tracking)
+    
+    ## Parameters
+    - **video**: Video file (mp4, mov, avi, mkv, webm)
+    - **click_x**: X coordinate where user clicked on the plate
+    - **click_y**: Y coordinate where user clicked on the plate
+    - **frame_index**: Frame index to analyze (default: 0)
+    
+    ## Returns
+    JPEG image with detection visualization
+    """
+    from fastapi.responses import Response
+    
+    # Validate file extension
+    if video.filename:
+        ext = Path(video.filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type: {ext}. Allowed: {', '.join(ALLOWED_EXTENSIONS)}"
+            )
+    
+    temp_video_path = None
+    try:
+        # Read video content
+        content = await video.read()
+        
+        # Check file size
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File too large. Maximum size: {MAX_FILE_SIZE // (1024*1024)} MB"
+            )
+        
+        # Save to temp file
+        suffix = Path(video.filename).suffix if video.filename else ".mp4"
+        fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
+        try:
+            os.write(fd, content)
+        finally:
+            os.close(fd)
+        
+        # Open video and get frame
+        cap = cv2.VideoCapture(temp_video_path)
+        if not cap.isOpened():
+            raise HTTPException(status_code=400, detail="Could not open video file")
+        
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        
+        # Determine which frame to analyze
+        if frame_index is not None:
+            target_frame = min(frame_index, total_frames - 1)
+        elif time_ms is not None:
+            target_frame = min(int((time_ms / 1000.0) * fps), total_frames - 1)
+        else:
+            target_frame = 0
+        
+        # Seek to target frame
+        cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame)
+        ret, frame = cap.read()
+        cap.release()
+        
+        if not ret or frame is None:
+            raise HTTPException(status_code=400, detail="Could not read video frame")
+        
+        # Detect plate at click point
+        plate = find_circle_at_point(frame, click_x, click_y)
+        
+        # Draw visualization
+        preview_frame = draw_detection_preview(frame, click_x, click_y, plate)
+        
+        # Encode as JPEG
+        _, buffer = cv2.imencode('.jpg', preview_frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        
+        return Response(
+            content=buffer.tobytes(),
+            media_type="image/jpeg",
+            headers={
+                "Content-Disposition": "inline; filename=detection_preview.jpg"
+            }
         )
         
     except HTTPException:

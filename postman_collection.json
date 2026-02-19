@@ -93,7 +93,87 @@
 							"host": ["{{railway_url}}"],
 							"path": ["detect"]
 						},
-						"description": "Deteta o disco/peso na zona onde clicaste e retorna o centro exato do círculo"
+						"description": "Deteta o disco/peso na zona onde clicaste e retorna o centro exato do círculo (JSON)"
+					},
+					"response": []
+				},
+				{
+					"name": "Detect - Preview Image (Railway)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "video",
+									"type": "file",
+									"src": "",
+									"description": "Seleciona o ficheiro de vídeo"
+								},
+								{
+									"key": "click_x",
+									"value": "300",
+									"type": "text",
+									"description": "Coordenada X onde clicaste no peso"
+								},
+								{
+									"key": "click_y",
+									"value": "400",
+									"type": "text",
+									"description": "Coordenada Y onde clicaste no peso"
+								},
+								{
+									"key": "frame_index",
+									"value": "0",
+									"type": "text",
+									"description": "Frame a analisar (0 = primeiro frame)"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{railway_url}}/detect/preview",
+							"host": ["{{railway_url}}"],
+							"path": ["detect", "preview"]
+						},
+						"description": "Retorna uma IMAGEM com o clique (X vermelho) e o círculo detetado (verde) - para debug visual"
+					},
+					"response": []
+				},
+				{
+					"name": "Detect - Preview Image (Local)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "video",
+									"type": "file",
+									"src": "",
+									"description": "Seleciona o ficheiro de vídeo"
+								},
+								{
+									"key": "click_x",
+									"value": "300",
+									"type": "text",
+									"description": "Coordenada X onde clicaste"
+								},
+								{
+									"key": "click_y",
+									"value": "400",
+									"type": "text",
+									"description": "Coordenada Y onde clicaste"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{base_url}}/detect/preview",
+							"host": ["{{base_url}}"],
+							"path": ["detect", "preview"]
+						},
+						"description": "Retorna uma IMAGEM com visualização da deteção (local)"
 					},
 					"response": []
 				},
