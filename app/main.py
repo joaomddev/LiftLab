@@ -8,20 +8,22 @@ from typing import Optional
 
 import cv2
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from .models import (
     TrackingMetadata, TrackingResponse, HealthResponse,
     TrackingDirection, OverlayType,
-    DetectionResponse, DetectedPlate, BoundingBox, SeedPoint
+    DetectionResponse, DetectedPlate, BoundingBox, SeedPoint,
+    PoseResponse, PoseLandmark, PoseAngles
 )
 from .processing import process_video, OUTPUT_DIR, cleanup_old_files
 from .detection import detect_plate_at_click, draw_detection_preview, find_circle_at_point
+from .pose import estimate_pose, draw_pose_skeleton, draw_pose_simple
 
 
 # Application metadata
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 APP_TITLE = "Barbell Path Tracker API"
 APP_DESCRIPTION = """
 API for tracking barbell path in side-view weightlifting videos.
@@ -530,6 +532,253 @@ async def cleanup_videos():
     """
     deleted = cleanup_old_files(OUTPUT_DIR, 1.0)
     return {"deleted": deleted}
+
+
+# ============================================================
+# POSE ESTIMATION ENDPOINTS
+# ============================================================
+
+@app.post("/pose", response_model=PoseResponse)
+async def analyze_pose(
+    video: UploadFile = File(..., description="Video file (mp4, mov, avi)"),
+    frame_index: Optional[int] = Form(None, ge=0, description="Frame index to analyze (default: 0)"),
+    time_ms: Optional[int] = Form(None, ge=0, description="Timestamp in ms to analyze")
+):
+    """
+    Analyze body pose in a video frame.
+    
+    Detects body landmarks and calculates joint angles for fitness analysis.
+    Perfect for analyzing CrossFit movements, weightlifting form, etc.
+    
+    ## Parameters
+    - **video**: Video file (mp4, mov, avi, mkv, webm)
+    - **frame_index**: Frame index to analyze (default: 0 - first frame)
+    - **time_ms**: Timestamp in ms to analyze (alternative to frame_index)
+    
+    ## Returns
+    JSON response with:
+    - **landmarks**: List of body landmarks with coordinates
+    - **angles**: Calculated joint angles (elbow, shoulder, hip, knee, back)
+    
+    ## Landmarks Detected
+    - Head: nose, ears
+    - Upper body: shoulders, elbows, wrists
+    - Core: hips
+    - Lower body: knees, ankles, feet
+    """
+    # Validate file extension
+    if video.filename:
+        ext = Path(video.filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type: {ext}. Allowed: {', '.join(ALLOWED_EXTENSIONS)}"
+            )
+    
+    temp_video_path = None
+    try:
+        # Read video content
+        content = await video.read()
+        
+        # Check file size
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File too large. Maximum size: {MAX_FILE_SIZE // (1024*1024)} MB"
+            )
+        
+        # Save to temp file
+        suffix = Path(video.filename).suffix if video.filename else ".mp4"
+        fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
+        try:
+            os.write(fd, content)
+        finally:
+            os.close(fd)
+        
+        # Open video
+        cap = cv2.VideoCapture(temp_video_path)
+        if not cap.isOpened():
+            raise HTTPException(status_code=400, detail="Could not open video file")
+        
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        
+        # Determine which frame to analyze
+        if time_ms is not None:
+            target_frame = int((time_ms / 1000.0) * fps)
+        elif frame_index is not None:
+            target_frame = frame_index
+        else:
+            target_frame = 0
+        
+        # Validate frame
+        if target_frame >= frame_count:
+            target_frame = frame_count - 1
+        
+        # Seek to frame
+        cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame)
+        ret, frame = cap.read()
+        cap.release()
+        
+        if not ret or frame is None:
+            raise HTTPException(status_code=400, detail="Could not read frame from video")
+        
+        # Estimate pose
+        pose_result = estimate_pose(frame)
+        
+        # Convert to response
+        landmarks = [
+            PoseLandmark(
+                name=lm.name,
+                x=round(lm.x, 4),
+                y=round(lm.y, 4),
+                z=round(lm.z, 4),
+                visibility=round(lm.visibility, 3),
+                pixel_x=lm.pixel_x,
+                pixel_y=lm.pixel_y
+            )
+            for lm in pose_result.landmarks
+        ]
+        
+        angles = None
+        if pose_result.angles:
+            angles = PoseAngles(**{k: round(v, 1) for k, v in pose_result.angles.items()})
+        
+        return PoseResponse(
+            success=True,
+            message="Pose analysis complete" if pose_result.detected else "No pose detected",
+            frame_width=width,
+            frame_height=height,
+            frame_index=target_frame,
+            detected=pose_result.detected,
+            landmarks=landmarks,
+            angles=angles
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Pose estimation error: {str(e)}"
+        )
+    finally:
+        if temp_video_path and os.path.exists(temp_video_path):
+            try:
+                os.unlink(temp_video_path)
+            except Exception:
+                pass
+
+
+@app.post("/pose/preview")
+async def pose_preview(
+    video: UploadFile = File(..., description="Video file (mp4, mov, avi)"),
+    frame_index: Optional[int] = Form(None, ge=0, description="Frame index to analyze (default: 0)"),
+    time_ms: Optional[int] = Form(None, ge=0, description="Timestamp in ms to analyze"),
+    show_angles: bool = Form(True, description="Show angle values on image")
+):
+    """
+    Get a preview image with the skeleton overlay.
+    
+    Returns a JPEG image showing the detected pose skeleton.
+    
+    ## Parameters
+    - **video**: Video file (mp4, mov, avi, mkv, webm)
+    - **frame_index**: Frame index to analyze (default: 0 - first frame)
+    - **time_ms**: Timestamp in ms to analyze (alternative to frame_index)
+    - **show_angles**: Show joint angle values on the image
+    
+    ## Returns
+    JPEG image with skeleton overlay.
+    """
+    # Validate file extension
+    if video.filename:
+        ext = Path(video.filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type: {ext}. Allowed: {', '.join(ALLOWED_EXTENSIONS)}"
+            )
+    
+    temp_video_path = None
+    try:
+        # Read video content
+        content = await video.read()
+        
+        # Check file size
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File too large. Maximum size: {MAX_FILE_SIZE // (1024*1024)} MB"
+            )
+        
+        # Save to temp file
+        suffix = Path(video.filename).suffix if video.filename else ".mp4"
+        fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
+        try:
+            os.write(fd, content)
+        finally:
+            os.close(fd)
+        
+        # Open video
+        cap = cv2.VideoCapture(temp_video_path)
+        if not cap.isOpened():
+            raise HTTPException(status_code=400, detail="Could not open video file")
+        
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        
+        # Determine which frame to analyze
+        if time_ms is not None:
+            target_frame = int((time_ms / 1000.0) * fps)
+        elif frame_index is not None:
+            target_frame = frame_index
+        else:
+            target_frame = 0
+        
+        # Validate frame
+        if target_frame >= frame_count:
+            target_frame = frame_count - 1
+        
+        # Seek to frame
+        cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame)
+        ret, frame = cap.read()
+        cap.release()
+        
+        if not ret or frame is None:
+            raise HTTPException(status_code=400, detail="Could not read frame from video")
+        
+        # Estimate pose and draw
+        pose_result = estimate_pose(frame)
+        preview = draw_pose_skeleton(frame, pose_result, draw_angles=show_angles)
+        
+        # Encode as JPEG
+        _, buffer = cv2.imencode('.jpg', preview, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        
+        return Response(
+            content=buffer.tobytes(),
+            media_type="image/jpeg",
+            headers={
+                "X-Pose-Detected": str(pose_result.detected).lower(),
+                "X-Frame-Index": str(target_frame)
+            }
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Pose preview error: {str(e)}"
+        )
+    finally:
+        if temp_video_path and os.path.exists(temp_video_path):
+            try:
+                os.unlink(temp_video_path)
+            except Exception:
+                pass
 
 
 # For running directly with uvicorn

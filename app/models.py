@@ -112,3 +112,42 @@ class DetectionResponse(BaseModel):
     plate: Optional[DetectedPlate] = Field(None, description="Detected plate info")
     seed_point: SeedPoint = Field(..., description="Recommended seed point for tracking")
     error: Optional[str] = Field(None, description="Error message if detection failed")
+
+
+# Pose Estimation Models
+
+class PoseLandmark(BaseModel):
+    """A single body landmark."""
+    name: str = Field(..., description="Landmark name (e.g., 'left_shoulder')")
+    x: float = Field(..., description="Normalized X coordinate (0-1)")
+    y: float = Field(..., description="Normalized Y coordinate (0-1)")
+    z: float = Field(..., description="Relative depth")
+    visibility: float = Field(..., ge=0, le=1, description="Visibility confidence")
+    pixel_x: int = Field(..., description="Pixel X coordinate")
+    pixel_y: int = Field(..., description="Pixel Y coordinate")
+
+
+class PoseAngles(BaseModel):
+    """Joint angles calculated from pose."""
+    left_elbow: Optional[float] = Field(None, description="Left elbow angle in degrees")
+    right_elbow: Optional[float] = Field(None, description="Right elbow angle in degrees")
+    left_shoulder: Optional[float] = Field(None, description="Left shoulder angle in degrees")
+    right_shoulder: Optional[float] = Field(None, description="Right shoulder angle in degrees")
+    left_hip: Optional[float] = Field(None, description="Left hip angle in degrees")
+    right_hip: Optional[float] = Field(None, description="Right hip angle in degrees")
+    left_knee: Optional[float] = Field(None, description="Left knee angle in degrees")
+    right_knee: Optional[float] = Field(None, description="Right knee angle in degrees")
+    back_angle: Optional[float] = Field(None, description="Back/spine angle in degrees")
+
+
+class PoseResponse(BaseModel):
+    """Response model for pose estimation endpoint."""
+    success: bool = Field(..., description="Whether pose estimation was successful")
+    message: str = Field(..., description="Status message")
+    frame_width: int = Field(..., description="Frame width in pixels")
+    frame_height: int = Field(..., description="Frame height in pixels")
+    frame_index: int = Field(..., description="Frame index analyzed")
+    detected: bool = Field(..., description="Whether a body pose was detected")
+    landmarks: List[PoseLandmark] = Field(default_factory=list, description="Body landmarks")
+    angles: Optional[PoseAngles] = Field(None, description="Calculated joint angles")
+    error: Optional[str] = Field(None, description="Error message if estimation failed")

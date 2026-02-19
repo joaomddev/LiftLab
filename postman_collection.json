@@ -487,6 +487,147 @@
       ]
     },
     {
+      "name": "Pose Estimation",
+      "item": [
+        {
+          "name": "Pose - Analyze (Railway)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "video",
+                  "type": "file",
+                  "src": "",
+                  "description": "Seleciona o ficheiro de vídeo"
+                },
+                {
+                  "key": "frame_index",
+                  "value": "0",
+                  "type": "text",
+                  "description": "Frame a analisar (0 = primeiro frame)"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/pose",
+              "host": ["{{railway_url}}"],
+              "path": ["pose"]
+            },
+            "description": "Analisa a pose corporal e retorna landmarks + ângulos das articulações (JSON)"
+          },
+          "response": []
+        },
+        {
+          "name": "Pose - Preview Image (Railway)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "video",
+                  "type": "file",
+                  "src": "",
+                  "description": "Seleciona o ficheiro de vídeo"
+                },
+                {
+                  "key": "frame_index",
+                  "value": "0",
+                  "type": "text",
+                  "description": "Frame a analisar (0 = primeiro frame)"
+                },
+                {
+                  "key": "show_angles",
+                  "value": "true",
+                  "type": "text",
+                  "description": "Mostrar ângulos das articulações na imagem"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/pose/preview",
+              "host": ["{{railway_url}}"],
+              "path": ["pose", "preview"]
+            },
+            "description": "Retorna IMAGEM com o esqueleto/boneco desenhado sobre o frame"
+          },
+          "response": []
+        },
+        {
+          "name": "Pose - Analyze (Local)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "video",
+                  "type": "file",
+                  "src": "",
+                  "description": "Seleciona o ficheiro de vídeo"
+                },
+                {
+                  "key": "frame_index",
+                  "value": "0",
+                  "type": "text",
+                  "description": "Frame a analisar"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/pose",
+              "host": ["{{base_url}}"],
+              "path": ["pose"]
+            },
+            "description": "Analisa pose corporal (local)"
+          },
+          "response": []
+        },
+        {
+          "name": "Pose - Preview Image (Local)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "video",
+                  "type": "file",
+                  "src": "",
+                  "description": "Seleciona o ficheiro de vídeo"
+                },
+                {
+                  "key": "frame_index",
+                  "value": "0",
+                  "type": "text",
+                  "description": "Frame a analisar"
+                },
+                {
+                  "key": "show_angles",
+                  "value": "true",
+                  "type": "text",
+                  "description": "Mostrar ângulos"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/pose/preview",
+              "host": ["{{base_url}}"],
+              "path": ["pose", "preview"]
+            },
+            "description": "Preview com esqueleto (local)"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Documentation",
       "item": [
         {
