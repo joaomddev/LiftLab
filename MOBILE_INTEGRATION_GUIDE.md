@@ -1,6 +1,7 @@
 # 📱 Guia de Integração - Barbell Path Tracker API
 
 ## URL Base
+
 ```
 https://barbell-path-tracker-production.up.railway.app
 ```
@@ -8,11 +9,13 @@ https://barbell-path-tracker-production.up.railway.app
 ---
 
 ## 1️⃣ Verificar se a API está online
+
 ```http
 GET /health
 ```
 
 **Resposta:**
+
 ```json
 {
   "status": "healthy",
@@ -24,6 +27,7 @@ GET /health
 ---
 
 ## 2️⃣ 🆕 Deteção Automática da Barra
+
 ```http
 POST /detect
 Content-Type: multipart/form-data
@@ -33,13 +37,14 @@ Este endpoint deteta automaticamente a posição da barra/disco no vídeo!
 
 ### Parâmetros
 
-| Campo | Tipo | Descrição |
-|-------|------|-----------|
-| `video` | File | Ficheiro de vídeo (mp4, mov, avi) |
-| `frame_index` | int (opcional) | Frame específico a analisar |
-| `time_ms` | int (opcional) | Timestamp em ms (default: meio do vídeo) |
+| Campo         | Tipo           | Descrição                                |
+| ------------- | -------------- | ---------------------------------------- |
+| `video`       | File           | Ficheiro de vídeo (mp4, mov, avi)        |
+| `frame_index` | int (opcional) | Frame específico a analisar              |
+| `time_ms`     | int (opcional) | Timestamp em ms (default: meio do vídeo) |
 
 ### Resposta:
+
 ```json
 {
   "success": true,
@@ -51,7 +56,7 @@ Este endpoint deteta automaticamente a posição da barra/disco no vídeo!
     {
       "x": 542,
       "y": 387,
-      "bbox": {"x": 490, "y": 335, "width": 104, "height": 104},
+      "bbox": { "x": 490, "y": 335, "width": 104, "height": 104 },
       "confidence": 0.85,
       "label": "plate"
     }
@@ -65,6 +70,7 @@ Este endpoint deteta automaticamente a posição da barra/disco no vídeo!
 ```
 
 ### Usar os valores detetados:
+
 ```javascript
 // 1. Primeiro, deteta automaticamente
 const detectResponse = await detectBarbell(videoFile);
@@ -80,6 +86,7 @@ const trackResponse = await trackBarbell(videoFile, seedX, seedY, seedFrame);
 ---
 
 ## 3️⃣ Enviar vídeo para tracking
+
 ```http
 POST /track
 Content-Type: multipart/form-data
@@ -87,21 +94,21 @@ Content-Type: multipart/form-data
 
 ### Parâmetros obrigatórios
 
-| Campo | Tipo | Descrição |
-|-------|------|-----------|
-| `video` | File | Ficheiro de vídeo (mp4, mov, avi) |
-| `seed_x` | int | Coordenada X do ponto na barra |
-| `seed_y` | int | Coordenada Y do ponto na barra |
-| `seed_frame` | int | Frame onde selecionaste o ponto (usa `0` para o primeiro) |
+| Campo        | Tipo | Descrição                                                 |
+| ------------ | ---- | --------------------------------------------------------- |
+| `video`      | File | Ficheiro de vídeo (mp4, mov, avi)                         |
+| `seed_x`     | int  | Coordenada X do ponto na barra                            |
+| `seed_y`     | int  | Coordenada Y do ponto na barra                            |
+| `seed_frame` | int  | Frame onde selecionaste o ponto (usa `0` para o primeiro) |
 
 ### Parâmetros opcionais
 
-| Campo | Default | Descrição |
-|-------|---------|-----------|
-| `direction` | `"both"` | `"forward"` ou `"both"` |
-| `overlay` | `"both"` | `"points"`, `"line"` ou `"both"` |
-| `smoothing` | `true` | Suavizar trajetória |
-| `max_duration_sec` | `120` | Duração máxima do vídeo em segundos |
+| Campo              | Default  | Descrição                           |
+| ------------------ | -------- | ----------------------------------- |
+| `direction`        | `"both"` | `"forward"` ou `"both"`             |
+| `overlay`          | `"both"` | `"points"`, `"line"` ou `"both"`    |
+| `smoothing`        | `true`   | Suavizar trajetória                 |
+| `max_duration_sec` | `120`    | Duração máxima do vídeo em segundos |
 
 ---
 
@@ -136,6 +143,7 @@ Content-Type: multipart/form-data
 ---
 
 ## 5️⃣ Download do vídeo processado
+
 ```http
 GET /download/tracked_abc123.mp4
 ```
@@ -152,25 +160,25 @@ Usa o `video_url` da resposta para obter o vídeo com overlay da trajetória.
 // Função de deteção automática
 const detectBarbell = async (videoFile, frameIndex = null) => {
   const formData = new FormData();
-  formData.append('video', {
+  formData.append("video", {
     uri: videoFile.uri,
-    type: 'video/mp4',
-    name: 'video.mp4',
+    type: "video/mp4",
+    name: "video.mp4",
   });
-  
+
   if (frameIndex !== null) {
-    formData.append('frame_index', frameIndex.toString());
+    formData.append("frame_index", frameIndex.toString());
   }
 
   const response = await fetch(
-    'https://barbell-path-tracker-production.up.railway.app/detect',
+    "https://barbell-path-tracker-production.up.railway.app/detect",
     {
-      method: 'POST',
+      method: "POST",
       body: formData,
       headers: {
-        'Content-Type': 'multipart/form-data',
+        "Content-Type": "multipart/form-data",
       },
-    }
+    },
   );
 
   return await response.json();
@@ -179,24 +187,24 @@ const detectBarbell = async (videoFile, frameIndex = null) => {
 // Função de tracking
 const trackBarbell = async (videoFile, seedX, seedY, seedFrame = 0) => {
   const formData = new FormData();
-  formData.append('video', {
+  formData.append("video", {
     uri: videoFile.uri,
-    type: 'video/mp4',
-    name: 'video.mp4',
+    type: "video/mp4",
+    name: "video.mp4",
   });
-  formData.append('seed_x', seedX.toString());
-  formData.append('seed_y', seedY.toString());
-  formData.append('seed_frame', seedFrame.toString());
+  formData.append("seed_x", seedX.toString());
+  formData.append("seed_y", seedY.toString());
+  formData.append("seed_frame", seedFrame.toString());
 
   const response = await fetch(
-    'https://barbell-path-tracker-production.up.railway.app/track',
+    "https://barbell-path-tracker-production.up.railway.app/track",
     {
-      method: 'POST',
+      method: "POST",
       body: formData,
       headers: {
-        'Content-Type': 'multipart/form-data',
+        "Content-Type": "multipart/form-data",
       },
-    }
+    },
   );
 
   const result = await response.json();
@@ -205,7 +213,7 @@ const trackBarbell = async (videoFile, seedX, seedY, seedFrame = 0) => {
     const videoUrl = `https://barbell-path-tracker-production.up.railway.app${result.video_url}`;
     return { videoUrl, frames: result.frames, summary: result.summary };
   } else {
-    throw new Error(result.error || 'Tracking failed');
+    throw new Error(result.error || "Tracking failed");
   }
 };
 
@@ -213,15 +221,15 @@ const trackBarbell = async (videoFile, seedX, seedY, seedFrame = 0) => {
 const processVideoAutomatically = async (videoFile) => {
   // 1. Detetar barra automaticamente
   const detection = await detectBarbell(videoFile);
-  
+
   if (!detection.suggested_seed) {
-    throw new Error('Não foi possível detetar a barra automaticamente');
+    throw new Error("Não foi possível detetar a barra automaticamente");
   }
-  
+
   // 2. Usar coordenadas detetadas para tracking
   const { x, y } = detection.suggested_seed;
   const result = await trackBarbell(videoFile, x, y, detection.frame_index);
-  
+
   return result;
 };
 ```
@@ -233,12 +241,12 @@ func trackBarbell(videoURL: URL, seedX: Int, seedY: Int, seedFrame: Int = 0) asy
     let url = URL(string: "https://barbell-path-tracker-production.up.railway.app/track")!
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
-    
+
     let boundary = UUID().uuidString
     request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-    
+
     var body = Data()
-    
+
     // Add video file
     let videoData = try Data(contentsOf: videoURL)
     body.append("--\(boundary)\r\n".data(using: .utf8)!)
@@ -246,17 +254,17 @@ func trackBarbell(videoURL: URL, seedX: Int, seedY: Int, seedFrame: Int = 0) asy
     body.append("Content-Type: video/mp4\r\n\r\n".data(using: .utf8)!)
     body.append(videoData)
     body.append("\r\n".data(using: .utf8)!)
-    
+
     // Add parameters
     for (key, value) in [("seed_x", seedX), ("seed_y", seedY), ("seed_frame", seedFrame)] {
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"\(key)\"\r\n\r\n".data(using: .utf8)!)
         body.append("\(value)\r\n".data(using: .utf8)!)
     }
-    
+
     body.append("--\(boundary)--\r\n".data(using: .utf8)!)
     request.httpBody = body
-    
+
     let (data, _) = try await URLSession.shared.data(for: request)
     return try JSONDecoder().decode(TrackingResult.self, from: data)
 }
@@ -315,7 +323,7 @@ Future<Map<String, dynamic>> trackBarbell(
 
   var response = await request.send();
   var responseBody = await response.stream.bytesToString();
-  
+
   return jsonDecode(responseBody);
 }
 ```
@@ -324,12 +332,12 @@ Future<Map<String, dynamic>> trackBarbell(
 
 ## ⚠️ Notas Importantes
 
-| Item | Valor |
-|------|-------|
-| **Tamanho máximo** | 500 MB |
+| Item                    | Valor                    |
+| ----------------------- | ------------------------ |
+| **Tamanho máximo**      | 500 MB                   |
 | **Formatos suportados** | mp4, mov, avi, mkv, webm |
-| **Timeout recomendado** | 120+ segundos |
-| **Duração máxima** | 300 segundos (5 min) |
+| **Timeout recomendado** | 120+ segundos            |
+| **Duração máxima**      | 300 segundos (5 min)     |
 
 ### Fluxo recomendado na app:
 

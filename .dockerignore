@@ -1,28 +1,32 @@
 # Git
+
 .git
 .gitignore
 
 # Python
-__pycache__
-*.py[cod]
-*$py.class
-*.so
+
+**pycache**
+_.py[cod]
+_$py.class
+_.so
 .Python
 .venv
 venv/
 ENV/
 env/
 .eggs
-*.egg-info/
-*.egg
+_.egg-info/
+\*.egg
 
 # IDE
+
 .vscode
 .idea
-*.swp
-*.swo
+_.swp
+_.swo
 
 # Tests
+
 tests/
 pytest.ini
 .pytest_cache/
@@ -30,11 +34,13 @@ pytest.ini
 htmlcov/
 
 # Docker
+
 docker-compose.yml
 Dockerfile.dev
 
 # Misc
-*.md
-*.log
+
+_.md
+_.log
 .env.local
 .env.development
