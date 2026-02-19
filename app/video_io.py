@@ -177,7 +177,7 @@ class VideoWriter:
         width: int,
         height: int,
         fps: float,
-        codec: str = "mp4v"
+        codec: str = "avc1"
     ):
         """
         Initialize video writer.
@@ -187,7 +187,7 @@ class VideoWriter:
             width: Frame width
             height: Frame height
             fps: Frames per second
-            codec: FourCC codec code (default: mp4v)
+            codec: FourCC codec code (default: avc1 / H.264 for broad compatibility)
         """
         self.output_path = output_path
         self.width = width
@@ -198,26 +198,25 @@ class VideoWriter:
         self.frames_written = 0
     
     def __enter__(self) -> "VideoWriter":
-        fourcc = cv2.VideoWriter_fourcc(*self.codec)
-        self.writer = cv2.VideoWriter(
-            self.output_path,
-            fourcc,
-            self.fps,
-            (self.width, self.height)
-        )
-        
-        if not self.writer.isOpened():
-            # Try fallback codec
-            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        # Try codecs in order of compatibility preference:
+        # avc1 (H.264) → mp4v (MPEG-4) → XVID
+        codecs_to_try = [self.codec] + [c for c in ("avc1", "mp4v", "XVID") if c != self.codec]
+
+        for codec in codecs_to_try:
+            fourcc = cv2.VideoWriter_fourcc(*codec)
             self.writer = cv2.VideoWriter(
                 self.output_path,
                 fourcc,
                 self.fps,
                 (self.width, self.height)
             )
-            
-            if not self.writer.isOpened():
-                raise VideoWriteError(f"Cannot create video writer for {self.output_path}")
+            if self.writer.isOpened():
+                break
+            self.writer.release()
+            self.writer = None
+
+        if self.writer is None or not self.writer.isOpened():
+            raise VideoWriteError(f"Cannot create video writer for {self.output_path}")
         
         return self
     
