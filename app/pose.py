@@ -318,87 +318,152 @@ def draw_pose_skeleton(
     # Create landmark lookup
     lm_dict = {lm.name: lm for lm in pose_result.landmarks}
     
-    # Define skeleton connections (pairs of landmarks to connect)
-    connections = [
-        # Head
-        ("nose", "left_ear"),
-        ("nose", "right_ear"),
-        
-        # Torso
-        ("left_shoulder", "right_shoulder"),
-        ("left_shoulder", "left_hip"),
-        ("right_shoulder", "right_hip"),
-        ("left_hip", "right_hip"),
-        
-        # Left arm
-        ("left_shoulder", "left_elbow"),
-        ("left_elbow", "left_wrist"),
-        
-        # Right arm
-        ("right_shoulder", "right_elbow"),
-        ("right_elbow", "right_wrist"),
-        
-        # Left leg
-        ("left_hip", "left_knee"),
-        ("left_knee", "left_ankle"),
-        ("left_ankle", "left_heel"),
-        ("left_ankle", "left_foot_index"),
-        
-        # Right leg
-        ("right_hip", "right_knee"),
-        ("right_knee", "right_ankle"),
-        ("right_ankle", "right_heel"),
-        ("right_ankle", "right_foot_index"),
-    ]
+    # ============================================================
+    # PRO FITNESS ANALYSIS STYLE - Like professional motion analysis
+    # Green neon lines, big joint circles, angle labels at joints
+    # ============================================================
     
-    # Draw connections (bones)
-    for start_name, end_name in connections:
-        if start_name in lm_dict and end_name in lm_dict:
-            start = lm_dict[start_name]
-            end = lm_dict[end_name]
-            
-            # Only draw if both points are visible enough
-            if start.visibility > 0.5 and end.visibility > 0.5:
-                pt1 = (start.pixel_x, start.pixel_y)
-                pt2 = (end.pixel_x, end.pixel_y)
-                
-                # Draw bone line in golden color
-                cv2.line(output, pt1, pt2, ATHLIFYR_COLOR_BGR, 3)
+    # Colors (BGR format)
+    NEON_GREEN = (57, 255, 20)       # Bright neon green for lines
+    JOINT_BORDER = (0, 255, 255)     # Yellow border for circles
+    JOINT_CENTER = (0, 0, 0)         # Black center
+    ANGLE_COLOR = (0, 255, 255)      # Yellow for angle text
     
-    # Draw landmarks (joints)
-    for lm in pose_result.landmarks:
-        if lm.visibility > 0.5:
-            center = (lm.pixel_x, lm.pixel_y)
-            
-            # Outer circle (white)
-            cv2.circle(output, center, 8, (255, 255, 255), -1)
-            # Inner circle (golden)
-            cv2.circle(output, center, 6, ATHLIFYR_COLOR_BGR, -1)
+    def get_best_side():
+        """Determine which side of the body is more visible (left or right)"""
+        left_landmarks = ["left_shoulder", "left_hip", "left_knee", "left_ankle"]
+        right_landmarks = ["right_shoulder", "right_hip", "right_knee", "right_ankle"]
+        
+        left_vis = sum(lm_dict[n].visibility for n in left_landmarks if n in lm_dict)
+        right_vis = sum(lm_dict[n].visibility for n in right_landmarks if n in lm_dict)
+        
+        return "left" if left_vis >= right_vis else "right"
     
-    # Draw angles if requested
-    if draw_angles and pose_result.angles:
-        y_offset = 30
-        for angle_name, angle_value in pose_result.angles.items():
-            text = f"{angle_name}: {angle_value:.0f}°"
-            cv2.putText(
-                output,
-                text,
-                (10, y_offset),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                (0, 0, 0),
-                3  # Shadow
-            )
-            cv2.putText(
-                output,
-                text,
-                (10, y_offset),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                ATHLIFYR_COLOR_BGR,
-                2
-            )
-            y_offset += 25
+    def get_point(name: str):
+        """Get pixel coordinates for a landmark"""
+        if name in lm_dict and lm_dict[name].visibility > 0.1:
+            lm = lm_dict[name]
+            return (lm.pixel_x, lm.pixel_y)
+        return None
+    
+    def draw_pro_line(pt1, pt2, thickness=4):
+        """Draw a thick neon green line"""
+        if pt1 is None or pt2 is None:
+            return
+        # Main line (neon green)
+        cv2.line(output, pt1, pt2, NEON_GREEN, thickness, cv2.LINE_AA)
+    
+    def draw_big_joint(center, radius_outer=18, radius_inner=12):
+        """Draw a big professional joint marker (yellow border, black center)"""
+        if center is None:
+            return
+        # Outer yellow ring
+        cv2.circle(output, center, radius_outer, JOINT_BORDER, 3, cv2.LINE_AA)
+        # Inner black fill
+        cv2.circle(output, center, radius_inner, JOINT_CENTER, -1, cv2.LINE_AA)
+        # Small center dot (optional accent)
+        cv2.circle(output, center, 4, JOINT_BORDER, -1, cv2.LINE_AA)
+    
+    def draw_angle_label(center, angle_value, offset_x=25, offset_y=-10):
+        """Draw angle value next to a joint"""
+        if center is None or angle_value is None:
+            return
+        
+        text = f"{int(angle_value)}°"
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        font_scale = 1.2
+        thickness = 3
+        
+        # Position text near the joint
+        text_pos = (center[0] + offset_x, center[1] + offset_y)
+        
+        # Draw shadow for better visibility
+        cv2.putText(output, text, (text_pos[0] + 2, text_pos[1] + 2), 
+                    font, font_scale, (0, 0, 0), thickness + 2, cv2.LINE_AA)
+        # Draw main text (yellow)
+        cv2.putText(output, text, text_pos, 
+                    font, font_scale, ANGLE_COLOR, thickness, cv2.LINE_AA)
+    
+    def calculate_angle(pt1, pt2, pt3):
+        """Calculate angle at pt2 between pt1-pt2-pt3"""
+        if pt1 is None or pt2 is None or pt3 is None:
+            return None
+        
+        import math
+        
+        # Vectors
+        v1 = (pt1[0] - pt2[0], pt1[1] - pt2[1])
+        v2 = (pt3[0] - pt2[0], pt3[1] - pt2[1])
+        
+        # Dot product and magnitudes
+        dot = v1[0] * v2[0] + v1[1] * v2[1]
+        mag1 = math.sqrt(v1[0]**2 + v1[1]**2)
+        mag2 = math.sqrt(v2[0]**2 + v2[1]**2)
+        
+        if mag1 == 0 or mag2 == 0:
+            return None
+        
+        cos_angle = max(-1, min(1, dot / (mag1 * mag2)))
+        angle = math.degrees(math.acos(cos_angle))
+        
+        return angle
+    
+    # Determine which side is most visible
+    side = get_best_side()
+    
+    # Get key points for the visible side
+    shoulder = get_point(f"{side}_shoulder")
+    hip = get_point(f"{side}_hip")
+    knee = get_point(f"{side}_knee")
+    ankle = get_point(f"{side}_ankle")
+    
+    # ============================================================
+    # DRAW THE PRO SKELETON (3 main segments)
+    # ============================================================
+    
+    LINE_THICK = 5
+    
+    # 1. TORSO - shoulder to hip
+    draw_pro_line(shoulder, hip, LINE_THICK)
+    
+    # 2. UPPER LEG - hip to knee (thigh)
+    draw_pro_line(hip, knee, LINE_THICK)
+    
+    # 3. LOWER LEG - knee to ankle (shin)
+    draw_pro_line(knee, ankle, LINE_THICK)
+    
+    # ============================================================
+    # CALCULATE ANGLES
+    # ============================================================
+    
+    # Hip angle (shoulder-hip-knee)
+    hip_angle = calculate_angle(shoulder, hip, knee)
+    
+    # Knee angle (hip-knee-ankle)
+    knee_angle = calculate_angle(hip, knee, ankle)
+    
+    # ============================================================
+    # DRAW BIG JOINT MARKERS
+    # ============================================================
+    
+    # Main joints with big circles
+    draw_big_joint(shoulder, 16, 10)
+    draw_big_joint(hip, 20, 14)      # Bigger for hip (main pivot)
+    draw_big_joint(knee, 20, 14)     # Bigger for knee (main pivot)
+    draw_big_joint(ankle, 14, 8)
+    
+    # ============================================================
+    # DRAW ANGLE LABELS AT JOINTS
+    # ============================================================
+    
+    if draw_angles:
+        # Hip angle - position to the right of hip
+        if hip and hip_angle:
+            draw_angle_label(hip, hip_angle, offset_x=30, offset_y=-15)
+        
+        # Knee angle - position to the right of knee
+        if knee and knee_angle:
+            draw_angle_label(knee, knee_angle, offset_x=30, offset_y=-15)
     
     # Draw Athlifyr watermark
     watermark = "Athlifyr"
