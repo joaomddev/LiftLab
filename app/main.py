@@ -13,9 +13,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .models import (
     TrackingMetadata, TrackingResponse, HealthResponse,
-    TrackingDirection, OverlayType
+    TrackingDirection, OverlayType,
+    DetectionResponse, DetectedItem, BoundingBox, SuggestedSeed
 )
 from .processing import process_video, OUTPUT_DIR, cleanup_old_files
+from .detection import analyze_frame_for_barbell
 
 
 # Application metadata
@@ -191,6 +193,139 @@ async def track_barbell(
         )
     finally:
         # Clean up temp input file
+        if temp_video_path and os.path.exists(temp_video_path):
+            try:
+                os.unlink(temp_video_path)
+            except Exception:
+                pass
+
+
+@app.post("/detect", response_model=DetectionResponse)
+async def detect_barbell(
+    video: UploadFile = File(..., description="Video file (mp4, mov, avi)"),
+    frame_index: Optional[int] = Form(None, ge=0, description="Frame index to analyze (default: middle frame)"),
+    time_ms: Optional[int] = Form(None, ge=0, description="Timestamp in ms to analyze")
+):
+    """
+    Automatically detect barbell/plate position in a video frame.
+    
+    Use this endpoint to get suggested seed coordinates before calling /track.
+    
+    ## Parameters
+    - **video**: Video file (mp4, mov, avi, mkv, webm)
+    - **frame_index**: Specific frame index to analyze (optional)
+    - **time_ms**: Timestamp in ms to analyze (optional, default: middle of video)
+    
+    ## Returns
+    JSON response with:
+    - **detections**: List of detected barbell/plate positions
+    - **suggested_seed**: Best suggested seed point for tracking
+    - **frame_width/height**: Frame dimensions for reference
+    
+    ## Usage
+    1. Call this endpoint first to get suggested coordinates
+    2. Use the suggested_seed values as seed_x/seed_y in /track endpoint
+    """
+    # Validate file extension
+    if video.filename:
+        ext = Path(video.filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type: {ext}. Allowed: {', '.join(ALLOWED_EXTENSIONS)}"
+            )
+    
+    temp_video_path = None
+    try:
+        # Read video content
+        content = await video.read()
+        
+        # Check file size
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File too large. Maximum size: {MAX_FILE_SIZE // (1024*1024)} MB"
+            )
+        
+        # Save to temp file
+        suffix = Path(video.filename).suffix if video.filename else ".mp4"
+        fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
+        try:
+            os.write(fd, content)
+        finally:
+            os.close(fd)
+        
+        # Open video and get frame
+        cap = cv2.VideoCapture(temp_video_path)
+        if not cap.isOpened():
+            raise HTTPException(status_code=400, detail="Could not open video file")
+        
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        
+        # Determine which frame to analyze
+        if frame_index is not None:
+            target_frame = min(frame_index, total_frames - 1)
+        elif time_ms is not None:
+            target_frame = min(int((time_ms / 1000.0) * fps), total_frames - 1)
+        else:
+            # Default: use middle frame (typically good for lifting videos)
+            target_frame = total_frames // 2
+        
+        # Seek to target frame
+        cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame)
+        ret, frame = cap.read()
+        cap.release()
+        
+        if not ret or frame is None:
+            raise HTTPException(status_code=400, detail="Could not read video frame")
+        
+        # Run detection
+        result = analyze_frame_for_barbell(frame)
+        
+        # Build response
+        detections = []
+        for det in result["detections"]:
+            detections.append(DetectedItem(
+                x=det["x"],
+                y=det["y"],
+                bbox=BoundingBox(
+                    x=det["bbox"]["x"],
+                    y=det["bbox"]["y"],
+                    width=det["bbox"]["width"],
+                    height=det["bbox"]["height"]
+                ),
+                confidence=det["confidence"],
+                label=det["label"]
+            ))
+        
+        suggested = None
+        if result["suggested_seed"]:
+            suggested = SuggestedSeed(
+                x=result["suggested_seed"]["x"],
+                y=result["suggested_seed"]["y"],
+                confidence=result["suggested_seed"]["confidence"]
+            )
+        
+        return DetectionResponse(
+            success=True,
+            message=f"Found {len(detections)} potential barbell/plate locations",
+            frame_width=result["frame_width"],
+            frame_height=result["frame_height"],
+            frame_index=target_frame,
+            detections=detections,
+            suggested_seed=suggested
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Detection error: {str(e)}"
+        )
+    finally:
+        # Clean up temp file
         if temp_video_path and os.path.exists(temp_video_path):
             try:
                 os.unlink(temp_video_path)

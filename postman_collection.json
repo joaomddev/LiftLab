@@ -52,6 +52,123 @@
 			]
 		},
 		{
+			"name": "Detect Barbell",
+			"item": [
+				{
+					"name": "Detect - Auto (Railway)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "video",
+									"type": "file",
+									"src": "",
+									"description": "Seleciona o ficheiro de vídeo (mp4, mov, avi)"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{railway_url}}/detect",
+							"host": ["{{railway_url}}"],
+							"path": ["detect"]
+						},
+						"description": "Deteta automaticamente a posição da barra no frame do meio do vídeo"
+					},
+					"response": []
+				},
+				{
+					"name": "Detect - Specific Frame (Railway)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "video",
+									"type": "file",
+									"src": "",
+									"description": "Seleciona o ficheiro de vídeo"
+								},
+								{
+									"key": "frame_index",
+									"value": "0",
+									"type": "text",
+									"description": "Índice do frame a analisar"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{railway_url}}/detect",
+							"host": ["{{railway_url}}"],
+							"path": ["detect"]
+						},
+						"description": "Deteta a barra num frame específico"
+					},
+					"response": []
+				},
+				{
+					"name": "Detect - By Timestamp (Railway)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "video",
+									"type": "file",
+									"src": "",
+									"description": "Seleciona o ficheiro de vídeo"
+								},
+								{
+									"key": "time_ms",
+									"value": "2000",
+									"type": "text",
+									"description": "Timestamp em milissegundos"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{railway_url}}/detect",
+							"host": ["{{railway_url}}"],
+							"path": ["detect"]
+						},
+						"description": "Deteta a barra num timestamp específico"
+					},
+					"response": []
+				},
+				{
+					"name": "Detect - Auto (Local)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "video",
+									"type": "file",
+									"src": "",
+									"description": "Seleciona o ficheiro de vídeo"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{base_url}}/detect",
+							"host": ["{{base_url}}"],
+							"path": ["detect"]
+						},
+						"description": "Deteta automaticamente a posição da barra (local)"
+					},
+					"response": []
+				}
+			]
+		},
+		{
 			"name": "Track Barbell",
 			"item": [
 				{

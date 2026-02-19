@@ -69,3 +69,39 @@ class HealthResponse(BaseModel):
     status: str = Field(..., description="Service status")
     version: str = Field(..., description="API version")
     opencv_version: str = Field(..., description="OpenCV version")
+
+
+class BoundingBox(BaseModel):
+    """Bounding box for detected object."""
+    x: int = Field(..., description="X coordinate of top-left corner")
+    y: int = Field(..., description="Y coordinate of top-left corner")
+    width: int = Field(..., description="Width of bounding box")
+    height: int = Field(..., description="Height of bounding box")
+
+
+class DetectedItem(BaseModel):
+    """A single detected barbell/plate."""
+    x: int = Field(..., description="X coordinate of center point")
+    y: int = Field(..., description="Y coordinate of center point")
+    bbox: BoundingBox = Field(..., description="Bounding box of detected object")
+    confidence: float = Field(..., ge=0, le=1, description="Detection confidence")
+    label: str = Field(..., description="Object type: 'plate' or 'barbell'")
+
+
+class SuggestedSeed(BaseModel):
+    """Suggested seed point for tracking."""
+    x: int = Field(..., description="Suggested X coordinate")
+    y: int = Field(..., description="Suggested Y coordinate")
+    confidence: float = Field(..., ge=0, le=1, description="Confidence score")
+
+
+class DetectionResponse(BaseModel):
+    """Response model for detection endpoint."""
+    success: bool = Field(..., description="Whether detection was successful")
+    message: str = Field(..., description="Status message")
+    frame_width: int = Field(..., description="Frame width in pixels")
+    frame_height: int = Field(..., description="Frame height in pixels")
+    frame_index: int = Field(..., description="Frame index analyzed")
+    detections: List[DetectedItem] = Field(default_factory=list, description="All detected objects")
+    suggested_seed: Optional[SuggestedSeed] = Field(None, description="Best suggested seed point for tracking")
+    error: Optional[str] = Field(None, description="Error message if detection failed")
