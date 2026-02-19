@@ -30,10 +30,10 @@
 
 A **Athlifyr Video Analysis API** processa vídeos de fitness para:
 
-| Endpoint | Descrição | Quando Usar |
-|----------|-----------|-------------|
-| `/analyze/full` | Tracking de barra + Pose de perfil | Deadlift, Squat, Clean, Snatch |
-| `/analyze/body` | Apenas pose (corpo inteiro) | Mobilidade, Stretching, Form check |
+| Endpoint        | Descrição                          | Quando Usar                        |
+| --------------- | ---------------------------------- | ---------------------------------- |
+| `/analyze/full` | Tracking de barra + Pose de perfil | Deadlift, Squat, Clean, Snatch     |
+| `/analyze/body` | Apenas pose (corpo inteiro)        | Mobilidade, Stretching, Form check |
 
 ### Características Visuais
 
@@ -51,11 +51,13 @@ A **Athlifyr Video Analysis API** processa vídeos de fitness para:
 Verificar se a API está online.
 
 **Request:**
+
 ```
 GET /health
 ```
 
 **Response (200 OK):**
+
 ```json
 {
   "status": "healthy",
@@ -72,15 +74,15 @@ GET /health
 
 #### Parâmetros (multipart/form-data)
 
-| Campo | Tipo | Obrigatório | Descrição |
-|-------|------|-------------|-----------|
-| `video` | File | ✅ Sim | Vídeo de perfil (.mp4, .mov, .avi, .mkv, .webm) |
-| `seed_x` | int | ✅ Sim | Coordenada X onde o user tocou no peso |
-| `seed_y` | int | ✅ Sim | Coordenada Y onde o user tocou no peso |
-| `seed_frame` | int | Não | Frame onde o ponto foi selecionado (default: 0) |
-| `show_angles` | bool | Não | Mostrar ângulos no vídeo (default: true) |
-| `max_duration_sec` | float | Não | Duração máxima em segundos (default: 60, max: 120) |
-| `auto_detect` | bool | Não | Auto-detectar centro do disco (default: true) |
+| Campo              | Tipo  | Obrigatório | Descrição                                          |
+| ------------------ | ----- | ----------- | -------------------------------------------------- |
+| `video`            | File  | ✅ Sim      | Vídeo de perfil (.mp4, .mov, .avi, .mkv, .webm)    |
+| `seed_x`           | int   | ✅ Sim      | Coordenada X onde o user tocou no peso             |
+| `seed_y`           | int   | ✅ Sim      | Coordenada Y onde o user tocou no peso             |
+| `seed_frame`       | int   | Não         | Frame onde o ponto foi selecionado (default: 0)    |
+| `show_angles`      | bool  | Não         | Mostrar ângulos no vídeo (default: true)           |
+| `max_duration_sec` | float | Não         | Duração máxima em segundos (default: 60, max: 120) |
+| `auto_detect`      | bool  | Não         | Auto-detectar centro do disco (default: true)      |
 
 #### Resposta de Sucesso (200 OK)
 
@@ -118,6 +120,7 @@ GET /health
 ```
 
 #### Ideal Para
+
 - 🏋️ **Deadlift** - Ver path da barra e ângulos da anca/joelho
 - 🏋️ **Squat** - Analisar profundidade e inclinação do tronco
 - 🏋️ **Clean & Jerk** - Tracking do movimento vertical da barra
@@ -132,11 +135,11 @@ GET /health
 
 #### Parâmetros (multipart/form-data)
 
-| Campo | Tipo | Obrigatório | Descrição |
-|-------|------|-------------|-----------|
-| `video` | File | ✅ Sim | Vídeo de qualquer ângulo (.mp4, .mov, .avi, .mkv, .webm) |
-| `show_angles` | bool | Não | Mostrar ângulos no vídeo (default: true) |
-| `max_duration_sec` | float | Não | Duração máxima em segundos (default: 60, max: 120) |
+| Campo              | Tipo  | Obrigatório | Descrição                                                |
+| ------------------ | ----- | ----------- | -------------------------------------------------------- |
+| `video`            | File  | ✅ Sim      | Vídeo de qualquer ângulo (.mp4, .mov, .avi, .mkv, .webm) |
+| `show_angles`      | bool  | Não         | Mostrar ângulos no vídeo (default: true)                 |
+| `max_duration_sec` | float | Não         | Duração máxima em segundos (default: 60, max: 120)       |
 
 > ⚡ **Mais simples!** Não precisa selecionar ponto - basta enviar o vídeo.
 
@@ -168,6 +171,7 @@ GET /health
 ```
 
 #### Ideal Para
+
 - 🧘 **Yoga** - Verificar alinhamento em poses
 - 🤸 **Mobilidade** - Analisar amplitude de movimento
 - 💪 **Stretching** - Ver ângulos de extensão
@@ -182,11 +186,12 @@ Download do vídeo processado.
 
 #### Parâmetros (path)
 
-| Campo | Tipo | Descrição |
-|-------|------|-----------|
+| Campo      | Tipo   | Descrição                                  |
+| ---------- | ------ | ------------------------------------------ |
 | `filename` | string | Nome do ficheiro (ex: `full_abc12345.mp4`) |
 
 #### Resposta
+
 - **200 OK**: Retorna o ficheiro de vídeo (video/mp4)
 - **404 Not Found**: Vídeo não existe ou expirou
 
@@ -203,7 +208,7 @@ import Foundation
 
 class AthlifyrAPI {
     static let baseURL = "https://barbell-path-tracker-production.up.railway.app"
-    
+
     // MARK: - Analyze Full (Barbell + Pose)
     static func analyzeFull(
         videoURL: URL,
@@ -215,12 +220,12 @@ class AthlifyrAPI {
         let url = URL(string: "\(baseURL)/analyze/full")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        
+
         let boundary = UUID().uuidString
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        
+
         var body = Data()
-        
+
         // Video file
         let videoData = try! Data(contentsOf: videoURL)
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
@@ -228,7 +233,7 @@ class AthlifyrAPI {
         body.append("Content-Type: video/mp4\r\n\r\n".data(using: .utf8)!)
         body.append(videoData)
         body.append("\r\n".data(using: .utf8)!)
-        
+
         // Form fields
         let fields = [
             "seed_x": "\(seedX)",
@@ -237,27 +242,27 @@ class AthlifyrAPI {
             "show_angles": "true",
             "auto_detect": "true"
         ]
-        
+
         for (key, value) in fields {
             body.append("--\(boundary)\r\n".data(using: .utf8)!)
             body.append("Content-Disposition: form-data; name=\"\(key)\"\r\n\r\n".data(using: .utf8)!)
             body.append("\(value)\r\n".data(using: .utf8)!)
         }
-        
+
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         request.httpBody = body
-        
+
         URLSession.shared.dataTask(with: request) { data, response, error in
             if let error = error {
                 completion(.failure(error))
                 return
             }
-            
+
             guard let data = data else {
                 completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "No data"])))
                 return
             }
-            
+
             do {
                 let result = try JSONDecoder().decode(FullAnalysisResponse.self, from: data)
                 completion(.success(result))
@@ -266,7 +271,7 @@ class AthlifyrAPI {
             }
         }.resume()
     }
-    
+
     // MARK: - Analyze Body (Pose Only)
     static func analyzeBody(
         videoURL: URL,
@@ -275,12 +280,12 @@ class AthlifyrAPI {
         let url = URL(string: "\(baseURL)/analyze/body")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        
+
         let boundary = UUID().uuidString
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        
+
         var body = Data()
-        
+
         // Video file
         let videoData = try! Data(contentsOf: videoURL)
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
@@ -288,26 +293,26 @@ class AthlifyrAPI {
         body.append("Content-Type: video/mp4\r\n\r\n".data(using: .utf8)!)
         body.append(videoData)
         body.append("\r\n".data(using: .utf8)!)
-        
+
         // Form fields
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"show_angles\"\r\n\r\n".data(using: .utf8)!)
         body.append("true\r\n".data(using: .utf8)!)
-        
+
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         request.httpBody = body
-        
+
         URLSession.shared.dataTask(with: request) { data, response, error in
             if let error = error {
                 completion(.failure(error))
                 return
             }
-            
+
             guard let data = data else {
                 completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "No data"])))
                 return
             }
-            
+
             do {
                 let result = try JSONDecoder().decode(BodyAnalysisResponse.self, from: data)
                 completion(.success(result))
@@ -316,22 +321,22 @@ class AthlifyrAPI {
             }
         }.resume()
     }
-    
+
     // MARK: - Download Video
     static func downloadVideo(filename: String, to destinationURL: URL, completion: @escaping (Result<URL, Error>) -> Void) {
         let url = URL(string: "\(baseURL)/download/\(filename)")!
-        
+
         URLSession.shared.downloadTask(with: url) { tempURL, response, error in
             if let error = error {
                 completion(.failure(error))
                 return
             }
-            
+
             guard let tempURL = tempURL else {
                 completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "No file"])))
                 return
             }
-            
+
             do {
                 if FileManager.default.fileExists(atPath: destinationURL.path) {
                     try FileManager.default.removeItem(at: destinationURL)
@@ -364,7 +369,7 @@ struct FullAnalysisResponse: Codable {
     let poseDetectionRate: Double
     let durationSec: Double
     let averageAngles: PoseAngles?
-    
+
     enum CodingKeys: String, CodingKey {
         case success, message
         case videoUrl = "video_url"
@@ -393,7 +398,7 @@ struct BodyAnalysisResponse: Codable {
     let poseDetectionRate: Double
     let durationSec: Double
     let averageAngles: PoseAngles?
-    
+
     enum CodingKeys: String, CodingKey {
         case success, message
         case videoUrl = "video_url"
@@ -417,7 +422,7 @@ struct PoseAngles: Codable {
     let leftAnkle: Double?
     let rightAnkle: Double?
     let torsoInclination: Double?
-    
+
     enum CodingKeys: String, CodingKey {
         case leftKnee = "left_knee"
         case rightKnee = "right_knee"
@@ -455,7 +460,7 @@ object AthlifyrAPI {
         .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
         .build()
     private val gson = Gson()
-    
+
     // Analyze Full - Barbell + Pose
     fun analyzeFull(
         videoFile: File,
@@ -479,24 +484,24 @@ object AthlifyrAPI {
             .addFormDataPart("show_angles", showAngles.toString())
             .addFormDataPart("auto_detect", autoDetect.toString())
             .build()
-        
+
         val request = Request.Builder()
             .url("$BASE_URL/analyze/full")
             .post(requestBody)
             .build()
-        
+
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 callback(Result.failure(e))
             }
-            
+
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     if (!it.isSuccessful) {
                         callback(Result.failure(IOException("HTTP ${it.code}: ${it.body?.string()}")))
                         return
                     }
-                    
+
                     val body = it.body?.string() ?: ""
                     val result = gson.fromJson(body, FullAnalysisResponse::class.java)
                     callback(Result.success(result))
@@ -504,7 +509,7 @@ object AthlifyrAPI {
             }
         })
     }
-    
+
     // Analyze Body - Pose Only
     fun analyzeBody(
         videoFile: File,
@@ -520,24 +525,24 @@ object AthlifyrAPI {
             )
             .addFormDataPart("show_angles", showAngles.toString())
             .build()
-        
+
         val request = Request.Builder()
             .url("$BASE_URL/analyze/body")
             .post(requestBody)
             .build()
-        
+
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 callback(Result.failure(e))
             }
-            
+
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     if (!it.isSuccessful) {
                         callback(Result.failure(IOException("HTTP ${it.code}: ${it.body?.string()}")))
                         return
                     }
-                    
+
                     val body = it.body?.string() ?: ""
                     val result = gson.fromJson(body, BodyAnalysisResponse::class.java)
                     callback(Result.success(result))
@@ -545,26 +550,26 @@ object AthlifyrAPI {
             }
         })
     }
-    
+
     // Download processed video
     fun downloadVideo(filename: String, destination: File, callback: (Result<File>) -> Unit) {
         val request = Request.Builder()
             .url("$BASE_URL/download/$filename")
             .get()
             .build()
-        
+
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 callback(Result.failure(e))
             }
-            
+
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     if (!it.isSuccessful) {
                         callback(Result.failure(IOException("HTTP ${it.code}")))
                         return
                     }
-                    
+
                     it.body?.byteStream()?.use { input ->
                         destination.outputStream().use { output ->
                             input.copyTo(output)
@@ -629,7 +634,7 @@ data class PoseAngles(
 ### TypeScript/JavaScript
 
 ```typescript
-const BASE_URL = 'https://barbell-path-tracker-production.up.railway.app';
+const BASE_URL = "https://barbell-path-tracker-production.up.railway.app";
 
 // ==================== INTERFACES ====================
 
@@ -691,19 +696,22 @@ async function analyzeFull(
     showAngles?: boolean;
     maxDurationSec?: number;
     autoDetect?: boolean;
-  }
+  },
 ): Promise<FullAnalysisResponse> {
   const formData = new FormData();
-  formData.append('video', videoFile);
-  formData.append('seed_x', seedX.toString());
-  formData.append('seed_y', seedY.toString());
-  formData.append('seed_frame', (options?.seedFrame ?? 0).toString());
-  formData.append('show_angles', (options?.showAngles ?? true).toString());
-  formData.append('max_duration_sec', (options?.maxDurationSec ?? 60).toString());
-  formData.append('auto_detect', (options?.autoDetect ?? true).toString());
+  formData.append("video", videoFile);
+  formData.append("seed_x", seedX.toString());
+  formData.append("seed_y", seedY.toString());
+  formData.append("seed_frame", (options?.seedFrame ?? 0).toString());
+  formData.append("show_angles", (options?.showAngles ?? true).toString());
+  formData.append(
+    "max_duration_sec",
+    (options?.maxDurationSec ?? 60).toString(),
+  );
+  formData.append("auto_detect", (options?.autoDetect ?? true).toString());
 
   const response = await fetch(`${BASE_URL}/analyze/full`, {
-    method: 'POST',
+    method: "POST",
     body: formData,
   });
 
@@ -723,15 +731,18 @@ async function analyzeBody(
   options?: {
     showAngles?: boolean;
     maxDurationSec?: number;
-  }
+  },
 ): Promise<BodyAnalysisResponse> {
   const formData = new FormData();
-  formData.append('video', videoFile);
-  formData.append('show_angles', (options?.showAngles ?? true).toString());
-  formData.append('max_duration_sec', (options?.maxDurationSec ?? 60).toString());
+  formData.append("video", videoFile);
+  formData.append("show_angles", (options?.showAngles ?? true).toString());
+  formData.append(
+    "max_duration_sec",
+    (options?.maxDurationSec ?? 60).toString(),
+  );
 
   const response = await fetch(`${BASE_URL}/analyze/body`, {
-    method: 'POST',
+    method: "POST",
     body: formData,
   });
 
@@ -755,11 +766,11 @@ function getDownloadUrl(videoUrl: string): string {
  */
 async function downloadVideo(videoUrl: string): Promise<Blob> {
   const response = await fetch(getDownloadUrl(videoUrl));
-  
+
   if (!response.ok) {
     throw new Error(`Download failed: HTTP ${response.status}`);
   }
-  
+
   return response.blob();
 }
 
@@ -767,60 +778,62 @@ async function downloadVideo(videoUrl: string): Promise<Blob> {
 
 // Example 1: Analyze barbell lift (deadlift, squat, etc.)
 async function analyzeDeadlift() {
-  const fileInput = document.getElementById('video-input') as HTMLInputElement;
+  const fileInput = document.getElementById("video-input") as HTMLInputElement;
   const videoFile = fileInput.files?.[0];
-  
+
   if (!videoFile) return;
-  
+
   try {
     // User touched at coordinates (512, 384) on the barbell plate
     const result = await analyzeFull(videoFile, 512, 384, {
       showAngles: true,
-      autoDetect: true
+      autoDetect: true,
     });
-    
-    console.log('Tracking success:', result.tracking_success);
-    console.log('Pose detection rate:', result.pose_detection_rate + '%');
-    console.log('Video URL:', getDownloadUrl(result.video_url));
-    
+
+    console.log("Tracking success:", result.tracking_success);
+    console.log("Pose detection rate:", result.pose_detection_rate + "%");
+    console.log("Video URL:", getDownloadUrl(result.video_url));
+
     if (result.average_angles) {
-      console.log('Hip angle:', result.average_angles.left_hip);
-      console.log('Knee angle:', result.average_angles.left_knee);
+      console.log("Hip angle:", result.average_angles.left_hip);
+      console.log("Knee angle:", result.average_angles.left_knee);
     }
-    
+
     // Download and play video
     const videoBlob = await downloadVideo(result.video_url);
-    const videoElement = document.getElementById('result-video') as HTMLVideoElement;
+    const videoElement = document.getElementById(
+      "result-video",
+    ) as HTMLVideoElement;
     videoElement.src = URL.createObjectURL(videoBlob);
-    
   } catch (error) {
-    console.error('Analysis failed:', error);
+    console.error("Analysis failed:", error);
   }
 }
 
 // Example 2: Analyze body movement (mobility, stretching)
 async function analyzeMobility() {
-  const fileInput = document.getElementById('video-input') as HTMLInputElement;
+  const fileInput = document.getElementById("video-input") as HTMLInputElement;
   const videoFile = fileInput.files?.[0];
-  
+
   if (!videoFile) return;
-  
+
   try {
     // No seed point needed - just send the video!
     const result = await analyzeBody(videoFile, {
-      showAngles: true
+      showAngles: true,
     });
-    
-    console.log('Pose detection rate:', result.pose_detection_rate + '%');
-    console.log('Video URL:', getDownloadUrl(result.video_url));
-    
+
+    console.log("Pose detection rate:", result.pose_detection_rate + "%");
+    console.log("Video URL:", getDownloadUrl(result.video_url));
+
     // Download and play video
     const videoBlob = await downloadVideo(result.video_url);
-    const videoElement = document.getElementById('result-video') as HTMLVideoElement;
+    const videoElement = document.getElementById(
+      "result-video",
+    ) as HTMLVideoElement;
     videoElement.src = URL.createObjectURL(videoBlob);
-    
   } catch (error) {
-    console.error('Analysis failed:', error);
+    console.error("Analysis failed:", error);
   }
 }
 
@@ -831,7 +844,7 @@ export {
   getDownloadUrl,
   FullAnalysisResponse,
   BodyAnalysisResponse,
-  PoseAngles
+  PoseAngles,
 };
 ```
 
@@ -861,7 +874,7 @@ class PoseAngles:
     left_ankle: Optional[float] = None
     right_ankle: Optional[float] = None
     torso_inclination: Optional[float] = None
-    
+
     @classmethod
     def from_dict(cls, data: Optional[Dict]) -> Optional["PoseAngles"]:
         if data is None:
@@ -903,16 +916,16 @@ class BodyAnalysisResponse:
 
 class AthlifyrAPI:
     """Client for Athlifyr Video Analysis API."""
-    
+
     def __init__(self, base_url: str = BASE_URL):
         self.base_url = base_url.rstrip("/")
-    
+
     def health_check(self) -> Dict[str, Any]:
         """Check if API is healthy."""
         response = requests.get(f"{self.base_url}/health")
         response.raise_for_status()
         return response.json()
-    
+
     def analyze_full(
         self,
         video_path: str,
@@ -925,7 +938,7 @@ class AthlifyrAPI:
     ) -> FullAnalysisResponse:
         """
         Analyze video with barbell tracking + pose estimation.
-        
+
         Args:
             video_path: Path to video file
             seed_x: X coordinate of barbell plate
@@ -934,7 +947,7 @@ class AthlifyrAPI:
             show_angles: Show angle labels on video
             max_duration_sec: Maximum duration to process
             auto_detect: Auto-detect plate center
-            
+
         Returns:
             FullAnalysisResponse with video URL and metrics
         """
@@ -948,17 +961,17 @@ class AthlifyrAPI:
                 "max_duration_sec": max_duration_sec,
                 "auto_detect": str(auto_detect).lower()
             }
-            
+
             response = requests.post(
                 f"{self.base_url}/analyze/full",
                 files=files,
                 data=data,
                 timeout=300
             )
-        
+
         response.raise_for_status()
         result = response.json()
-        
+
         return FullAnalysisResponse(
             success=result["success"],
             message=result["message"],
@@ -977,7 +990,7 @@ class AthlifyrAPI:
             max_horizontal_displacement_px=result.get("max_horizontal_displacement_px"),
             average_angles=PoseAngles.from_dict(result.get("average_angles"))
         )
-    
+
     def analyze_body(
         self,
         video_path: str,
@@ -986,12 +999,12 @@ class AthlifyrAPI:
     ) -> BodyAnalysisResponse:
         """
         Analyze video with full body pose estimation (no barbell tracking).
-        
+
         Args:
             video_path: Path to video file
             show_angles: Show angle labels on video
             max_duration_sec: Maximum duration to process
-            
+
         Returns:
             BodyAnalysisResponse with video URL and metrics
         """
@@ -1001,17 +1014,17 @@ class AthlifyrAPI:
                 "show_angles": str(show_angles).lower(),
                 "max_duration_sec": max_duration_sec
             }
-            
+
             response = requests.post(
                 f"{self.base_url}/analyze/body",
                 files=files,
                 data=data,
                 timeout=300
             )
-        
+
         response.raise_for_status()
         result = response.json()
-        
+
         return BodyAnalysisResponse(
             success=result["success"],
             message=result["message"],
@@ -1022,28 +1035,28 @@ class AthlifyrAPI:
             duration_sec=result["duration_sec"],
             average_angles=PoseAngles.from_dict(result.get("average_angles"))
         )
-    
+
     def download_video(self, video_url: str, output_path: str) -> str:
         """
         Download processed video.
-        
+
         Args:
             video_url: URL from analysis response (e.g., "/download/full_abc123.mp4")
             output_path: Where to save the video
-            
+
         Returns:
             Path to downloaded video
         """
         url = f"{self.base_url}{video_url}"
         response = requests.get(url, stream=True)
         response.raise_for_status()
-        
+
         with open(output_path, "wb") as f:
             for chunk in response.iter_content(chunk_size=8192):
                 f.write(chunk)
-        
+
         return output_path
-    
+
     def get_full_url(self, video_url: str) -> str:
         """Get full download URL."""
         return f"{self.base_url}{video_url}"
@@ -1053,35 +1066,35 @@ class AthlifyrAPI:
 
 if __name__ == "__main__":
     api = AthlifyrAPI()
-    
+
     # Check health
     health = api.health_check()
     print(f"API Status: {health['status']}, Version: {health['version']}")
-    
+
     # Example 1: Analyze deadlift with barbell tracking
     result = api.analyze_full(
         video_path="deadlift.mp4",
         seed_x=512,
         seed_y=384
     )
-    
+
     print(f"Tracking: {'✓' if result.tracking_success else '✗'}")
     print(f"Pose detection: {result.pose_detection_rate:.1f}%")
     print(f"Video: {api.get_full_url(result.video_url)}")
-    
+
     if result.average_angles:
         print(f"Hip angle: {result.average_angles.left_hip}°")
         print(f"Knee angle: {result.average_angles.left_knee}°")
-    
+
     # Download video
     api.download_video(result.video_url, "deadlift_analyzed.mp4")
-    
+
     # Example 2: Analyze mobility (no barbell needed)
     result = api.analyze_body(video_path="stretching.mp4")
-    
+
     print(f"Pose detection: {result.pose_detection_rate:.1f}%")
     print(f"Video: {api.get_full_url(result.video_url)}")
-    
+
     # Download video
     api.download_video(result.video_url, "stretching_analyzed.mp4")
 ```
@@ -1118,64 +1131,64 @@ curl -o resultado.mp4 "https://barbell-path-tracker-production.up.railway.app/do
 
 ### PoseAngles
 
-| Campo | Tipo | Descrição |
-|-------|------|-----------|
-| `left_knee` | float? | Ângulo do joelho esquerdo (graus) |
-| `right_knee` | float? | Ângulo do joelho direito (graus) |
-| `left_hip` | float? | Ângulo da anca esquerda (graus) |
-| `right_hip` | float? | Ângulo da anca direita (graus) |
-| `left_elbow` | float? | Ângulo do cotovelo esquerdo (graus) |
-| `right_elbow` | float? | Ângulo do cotovelo direito (graus) |
-| `left_shoulder` | float? | Ângulo do ombro esquerdo (graus) |
-| `right_shoulder` | float? | Ângulo do ombro direito (graus) |
-| `left_ankle` | float? | Ângulo do tornozelo esquerdo (graus) |
-| `right_ankle` | float? | Ângulo do tornozelo direito (graus) |
+| Campo               | Tipo   | Descrição                                |
+| ------------------- | ------ | ---------------------------------------- |
+| `left_knee`         | float? | Ângulo do joelho esquerdo (graus)        |
+| `right_knee`        | float? | Ângulo do joelho direito (graus)         |
+| `left_hip`          | float? | Ângulo da anca esquerda (graus)          |
+| `right_hip`         | float? | Ângulo da anca direita (graus)           |
+| `left_elbow`        | float? | Ângulo do cotovelo esquerdo (graus)      |
+| `right_elbow`       | float? | Ângulo do cotovelo direito (graus)       |
+| `left_shoulder`     | float? | Ângulo do ombro esquerdo (graus)         |
+| `right_shoulder`    | float? | Ângulo do ombro direito (graus)          |
+| `left_ankle`        | float? | Ângulo do tornozelo esquerdo (graus)     |
+| `right_ankle`       | float? | Ângulo do tornozelo direito (graus)      |
 | `torso_inclination` | float? | Inclinação do tronco (graus, 0=vertical) |
 
 ### FullAnalysisResponse
 
-| Campo | Tipo | Descrição |
-|-------|------|-----------|
-| `success` | bool | Se o processamento foi bem-sucedido |
-| `message` | string | Mensagem de status |
-| `video_url` | string | URL relativa para download |
-| `tracking_success` | bool | Se o tracking da barra funcionou |
-| `auto_detected` | bool? | Se o centro foi auto-detectado |
-| `detected_center_x` | int? | X do centro detectado |
-| `detected_center_y` | int? | Y do centro detectado |
-| `detected_radius` | int? | Raio do disco detectado (px) |
-| `total_travel_px` | float? | Distância total percorrida (px) |
-| `max_vertical_displacement_px` | float? | Deslocamento vertical máximo (px) |
-| `max_horizontal_displacement_px` | float? | Deslocamento horizontal máximo (px) |
-| `frames_processed` | int | Nº de frames processados |
-| `frames_with_pose` | int | Nº de frames com pose detectada |
-| `pose_detection_rate` | float | % de frames com pose (0-100) |
-| `duration_sec` | float | Duração do vídeo processado (segundos) |
-| `average_angles` | PoseAngles? | Ângulos médios das articulações |
+| Campo                            | Tipo        | Descrição                              |
+| -------------------------------- | ----------- | -------------------------------------- |
+| `success`                        | bool        | Se o processamento foi bem-sucedido    |
+| `message`                        | string      | Mensagem de status                     |
+| `video_url`                      | string      | URL relativa para download             |
+| `tracking_success`               | bool        | Se o tracking da barra funcionou       |
+| `auto_detected`                  | bool?       | Se o centro foi auto-detectado         |
+| `detected_center_x`              | int?        | X do centro detectado                  |
+| `detected_center_y`              | int?        | Y do centro detectado                  |
+| `detected_radius`                | int?        | Raio do disco detectado (px)           |
+| `total_travel_px`                | float?      | Distância total percorrida (px)        |
+| `max_vertical_displacement_px`   | float?      | Deslocamento vertical máximo (px)      |
+| `max_horizontal_displacement_px` | float?      | Deslocamento horizontal máximo (px)    |
+| `frames_processed`               | int         | Nº de frames processados               |
+| `frames_with_pose`               | int         | Nº de frames com pose detectada        |
+| `pose_detection_rate`            | float       | % de frames com pose (0-100)           |
+| `duration_sec`                   | float       | Duração do vídeo processado (segundos) |
+| `average_angles`                 | PoseAngles? | Ângulos médios das articulações        |
 
 ### BodyAnalysisResponse
 
-| Campo | Tipo | Descrição |
-|-------|------|-----------|
-| `success` | bool | Se o processamento foi bem-sucedido |
-| `message` | string | Mensagem de status |
-| `video_url` | string | URL relativa para download |
-| `frames_processed` | int | Nº de frames processados |
-| `frames_with_pose` | int | Nº de frames com pose detectada |
-| `pose_detection_rate` | float | % de frames com pose (0-100) |
-| `duration_sec` | float | Duração do vídeo processado (segundos) |
-| `average_angles` | PoseAngles? | Ângulos médios das articulações |
+| Campo                 | Tipo        | Descrição                              |
+| --------------------- | ----------- | -------------------------------------- |
+| `success`             | bool        | Se o processamento foi bem-sucedido    |
+| `message`             | string      | Mensagem de status                     |
+| `video_url`           | string      | URL relativa para download             |
+| `frames_processed`    | int         | Nº de frames processados               |
+| `frames_with_pose`    | int         | Nº de frames com pose detectada        |
+| `pose_detection_rate` | float       | % de frames com pose (0-100)           |
+| `duration_sec`        | float       | Duração do vídeo processado (segundos) |
+| `average_angles`      | PoseAngles? | Ângulos médios das articulações        |
 
 ---
 
 ## Códigos de Erro
 
-| Código | Descrição | Causa |
-|--------|-----------|-------|
-| 400 | Bad Request | Formato de vídeo não suportado, ficheiro muito grande, parâmetros inválidos |
-| 404 | Not Found | Vídeo de download não encontrado (expirou ou não existe) |
-| 422 | Validation Error | Parâmetros obrigatórios em falta |
-| 500 | Server Error | Erro interno no processamento |
+| Código | Descrição        | Causa                                                                       |
+| ------ | ---------------- | --------------------------------------------------------------------------- |
+| 400    | Bad Request      | Formato de vídeo não suportado, ficheiro muito grande, parâmetros inválidos |
+| 404    | Not Found        | Vídeo de download não encontrado (expirou ou não existe)                    |
+| 422    | Validation Error | Parâmetros obrigatórios em falta                                            |
+| 500    | Server Error     | Erro interno no processamento                                               |
 
 ### Exemplo de Erro
 
@@ -1189,14 +1202,14 @@ curl -o resultado.mp4 "https://barbell-path-tracker-production.up.railway.app/do
 
 ## Limites e Restrições
 
-| Recurso | Limite |
-|---------|--------|
-| **Tamanho máximo do ficheiro** | 500 MB |
-| **Duração máxima do vídeo** | 120 segundos |
-| **Duração default processada** | 60 segundos |
-| **Formatos aceites** | .mp4, .mov, .avi, .mkv, .webm |
-| **Tempo de retenção do vídeo** | ~1 hora |
-| **Timeout de request** | 5 minutos (recomendado) |
+| Recurso                        | Limite                        |
+| ------------------------------ | ----------------------------- |
+| **Tamanho máximo do ficheiro** | 500 MB                        |
+| **Duração máxima do vídeo**    | 120 segundos                  |
+| **Duração default processada** | 60 segundos                   |
+| **Formatos aceites**           | .mp4, .mov, .avi, .mkv, .webm |
+| **Tempo de retenção do vídeo** | ~1 hora                       |
+| **Timeout de request**         | 5 minutos (recomendado)       |
 
 ---
 

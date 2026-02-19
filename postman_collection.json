@@ -6,33 +6,105 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    {"key": "base_url", "value": "http://localhost:8000", "type": "string"},
-    {"key": "railway_url", "value": "https://barbell-path-tracker-production.up.railway.app", "type": "string"}
+    { "key": "base_url", "value": "http://localhost:8000", "type": "string" },
+    {
+      "key": "railway_url",
+      "value": "https://barbell-path-tracker-production.up.railway.app",
+      "type": "string"
+    }
   ],
   "item": [
     {
       "name": "Health Check",
       "item": [
-        {"name": "Health - Local", "request": {"method": "GET", "url": {"raw": "{{base_url}}/health", "host": ["{{base_url}}"], "path": ["health"]}}},
-        {"name": "Health - Railway", "request": {"method": "GET", "url": {"raw": "{{railway_url}}/health", "host": ["{{railway_url}}"], "path": ["health"]}}}
+        {
+          "name": "Health - Local",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "Health - Railway",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{railway_url}}/health",
+              "host": ["{{railway_url}}"],
+              "path": ["health"]
+            }
+          }
+        }
       ]
     },
     {
       "name": "Analyze Full",
       "item": [
-        {"name": "Analyze Full - Railway", "request": {"method": "POST", "body": {"mode": "formdata", "formdata": [{"key": "video", "type": "file", "src": ""}, {"key": "seed_x", "value": "512", "type": "text"}, {"key": "seed_y", "value": "384", "type": "text"}, {"key": "seed_frame", "value": "0", "type": "text"}, {"key": "show_angles", "value": "true", "type": "text"}, {"key": "auto_detect", "value": "true", "type": "text"}]}, "url": {"raw": "{{railway_url}}/analyze/full", "host": ["{{railway_url}}"], "path": ["analyze", "full"]}}}
+        {
+          "name": "Analyze Full - Railway",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "video", "type": "file", "src": "" },
+                { "key": "seed_x", "value": "512", "type": "text" },
+                { "key": "seed_y", "value": "384", "type": "text" },
+                { "key": "seed_frame", "value": "0", "type": "text" },
+                { "key": "show_angles", "value": "true", "type": "text" },
+                { "key": "auto_detect", "value": "true", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/full",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "full"]
+            }
+          }
+        }
       ]
     },
     {
       "name": "Analyze Body",
       "item": [
-        {"name": "Analyze Body - Railway", "request": {"method": "POST", "body": {"mode": "formdata", "formdata": [{"key": "video", "type": "file", "src": ""}, {"key": "show_angles", "value": "true", "type": "text"}]}, "url": {"raw": "{{railway_url}}/analyze/body", "host": ["{{railway_url}}"], "path": ["analyze", "body"]}}}
+        {
+          "name": "Analyze Body - Railway",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "video", "type": "file", "src": "" },
+                { "key": "show_angles", "value": "true", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/body",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "body"]
+            }
+          }
+        }
       ]
     },
     {
       "name": "Download",
       "item": [
-        {"name": "Download - Railway", "request": {"method": "GET", "url": {"raw": "{{railway_url}}/download/filename.mp4", "host": ["{{railway_url}}"], "path": ["download", "filename.mp4"]}}}
+        {
+          "name": "Download - Railway",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{railway_url}}/download/filename.mp4",
+              "host": ["{{railway_url}}"],
+              "path": ["download", "filename.mp4"]
+            }
+          }
+        }
       ]
     }
   ]

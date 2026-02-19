@@ -9,6 +9,7 @@ Este documento explica como integrar o novo endpoint que combina **tracking da b
 ## 📋 Resumo
 
 O endpoint `/track/full` processa um vídeo e devolve:
+
 - **Linha dourada** a seguir o caminho da barra/peso
 - **Esqueleto verde néon** com a pose do atleta
 - **Ângulos das articulações** (anca e joelho) em tempo real
@@ -29,21 +30,22 @@ POST https://barbell-path-tracker-production.up.railway.app/track/full
 ## 📤 Request
 
 ### Content-Type
+
 ```
 multipart/form-data
 ```
 
 ### Parâmetros
 
-| Campo | Tipo | Obrigatório | Default | Descrição |
-|-------|------|-------------|---------|-----------|
-| `video` | File | ✅ Sim | - | Ficheiro de vídeo (mp4, mov, avi, mkv, webm) |
-| `seed_x` | Integer | ✅ Sim | - | Coordenada X onde o user clicou no peso/disco |
-| `seed_y` | Integer | ✅ Sim | - | Coordenada Y onde o user clicou no peso/disco |
-| `seed_frame` | Integer | Não | `0` | Frame onde o ponto foi selecionado |
-| `show_angles` | Boolean | Não | `true` | Mostrar ângulos no vídeo |
-| `max_duration_sec` | Float | Não | `60` | Duração máxima do vídeo (max: 120s) |
-| `auto_detect` | Boolean | Não | `true` | Auto-detectar centro do disco |
+| Campo              | Tipo    | Obrigatório | Default | Descrição                                     |
+| ------------------ | ------- | ----------- | ------- | --------------------------------------------- |
+| `video`            | File    | ✅ Sim      | -       | Ficheiro de vídeo (mp4, mov, avi, mkv, webm)  |
+| `seed_x`           | Integer | ✅ Sim      | -       | Coordenada X onde o user clicou no peso/disco |
+| `seed_y`           | Integer | ✅ Sim      | -       | Coordenada Y onde o user clicou no peso/disco |
+| `seed_frame`       | Integer | Não         | `0`     | Frame onde o ponto foi selecionado            |
+| `show_angles`      | Boolean | Não         | `true`  | Mostrar ângulos no vídeo                      |
+| `max_duration_sec` | Float   | Não         | `60`    | Duração máxima do vídeo (max: 120s)           |
+| `auto_detect`      | Boolean | Não         | `true`  | Auto-detectar centro do disco                 |
 
 ---
 
@@ -56,7 +58,7 @@ multipart/form-data
   "success": true,
   "message": "Full analysis complete! Tracking: ✓, Pose: 95%",
   "video_url": "/download/full_abc12345.mp4",
-  
+
   // Informação do Tracking
   "tracking_success": true,
   "auto_detected": true,
@@ -66,7 +68,7 @@ multipart/form-data
   "total_travel_px": 523.7,
   "max_vertical_displacement_px": 312.4,
   "max_horizontal_displacement_px": 89.2,
-  
+
   // Informação da Pose
   "frames_processed": 180,
   "frames_with_pose": 171,
@@ -105,15 +107,15 @@ func uploadVideoForFullAnalysis(
     completion: @escaping (Result<FullAnalysisResponse, Error>) -> Void
 ) {
     let url = URL(string: "https://barbell-path-tracker-production.up.railway.app/track/full")!
-    
+
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
-    
+
     let boundary = UUID().uuidString
     request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-    
+
     var body = Data()
-    
+
     // Video file
     let videoData = try! Data(contentsOf: videoURL)
     body.append("--\(boundary)\r\n".data(using: .utf8)!)
@@ -121,7 +123,7 @@ func uploadVideoForFullAnalysis(
     body.append("Content-Type: video/mp4\r\n\r\n".data(using: .utf8)!)
     body.append(videoData)
     body.append("\r\n".data(using: .utf8)!)
-    
+
     // Parameters
     let params: [String: String] = [
         "seed_x": String(seedX),
@@ -131,28 +133,28 @@ func uploadVideoForFullAnalysis(
         "auto_detect": "true",
         "max_duration_sec": "60"
     ]
-    
+
     for (key, value) in params {
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"\(key)\"\r\n\r\n".data(using: .utf8)!)
         body.append("\(value)\r\n".data(using: .utf8)!)
     }
-    
+
     body.append("--\(boundary)--\r\n".data(using: .utf8)!)
-    
+
     request.httpBody = body
-    
+
     URLSession.shared.dataTask(with: request) { data, response, error in
         if let error = error {
             completion(.failure(error))
             return
         }
-        
+
         guard let data = data else {
             completion(.failure(NSError(domain: "", code: -1)))
             return
         }
-        
+
         do {
             let result = try JSONDecoder().decode(FullAnalysisResponse.self, from: data)
             completion(.success(result))
@@ -180,7 +182,7 @@ struct FullAnalysisResponse: Codable {
     let poseDetectionRate: Double
     let durationSec: Double
     let averageAngles: PoseAngles?
-    
+
     enum CodingKeys: String, CodingKey {
         case success, message
         case videoUrl = "video_url"
@@ -206,7 +208,7 @@ struct PoseAngles: Codable {
     let leftKnee: Double?
     let rightKnee: Double?
     let backAngle: Double?
-    
+
     enum CodingKeys: String, CodingKey {
         case leftElbow = "left_elbow"
         case rightElbow = "right_elbow"
@@ -257,7 +259,7 @@ class AthlifyrApi {
     private val client = OkHttpClient()
     private val gson = Gson()
     private val baseUrl = "https://barbell-path-tracker-production.up.railway.app"
-    
+
     fun uploadForFullAnalysis(
         videoFile: File,
         seedX: Int,
@@ -280,17 +282,17 @@ class AthlifyrApi {
             .addFormDataPart("auto_detect", "true")
             .addFormDataPart("max_duration_sec", "60")
             .build()
-        
+
         val request = Request.Builder()
             .url("$baseUrl/track/full")
             .post(requestBody)
             .build()
-        
+
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 callback(Result.failure(e))
             }
-            
+
             override fun onResponse(call: Call, response: Response) {
                 response.body?.string()?.let { json ->
                     val result = gson.fromJson(json, FullAnalysisResponse::class.java)
@@ -299,7 +301,7 @@ class AthlifyrApi {
             }
         })
     }
-    
+
     fun getVideoDownloadUrl(videoPath: String): String {
         return "$baseUrl$videoPath"
     }
@@ -354,34 +356,34 @@ interface FullAnalysisResponse {
   average_angles?: PoseAngles;
 }
 
-const BASE_URL = 'https://barbell-path-tracker-production.up.railway.app';
+const BASE_URL = "https://barbell-path-tracker-production.up.railway.app";
 
 async function uploadForFullAnalysis(
   videoFile: File | Blob,
   seedX: number,
   seedY: number,
   seedFrame: number = 0,
-  showAngles: boolean = true
+  showAngles: boolean = true,
 ): Promise<FullAnalysisResponse> {
   const formData = new FormData();
-  
-  formData.append('video', videoFile, 'video.mp4');
-  formData.append('seed_x', seedX.toString());
-  formData.append('seed_y', seedY.toString());
-  formData.append('seed_frame', seedFrame.toString());
-  formData.append('show_angles', showAngles.toString());
-  formData.append('auto_detect', 'true');
-  formData.append('max_duration_sec', '60');
-  
+
+  formData.append("video", videoFile, "video.mp4");
+  formData.append("seed_x", seedX.toString());
+  formData.append("seed_y", seedY.toString());
+  formData.append("seed_frame", seedFrame.toString());
+  formData.append("show_angles", showAngles.toString());
+  formData.append("auto_detect", "true");
+  formData.append("max_duration_sec", "60");
+
   const response = await fetch(`${BASE_URL}/track/full`, {
-    method: 'POST',
+    method: "POST",
     body: formData,
   });
-  
+
   if (!response.ok) {
     throw new Error(`HTTP error! status: ${response.status}`);
   }
-  
+
   return response.json();
 }
 
@@ -390,16 +392,20 @@ function getVideoDownloadUrl(videoPath: string): string {
 }
 
 // Uso com React:
-const handleVideoUpload = async (file: File, clickX: number, clickY: number) => {
+const handleVideoUpload = async (
+  file: File,
+  clickX: number,
+  clickY: number,
+) => {
   try {
     setLoading(true);
-    
+
     const result = await uploadForFullAnalysis(file, clickX, clickY);
-    
+
     if (result.success && result.video_url) {
       const downloadUrl = getVideoDownloadUrl(result.video_url);
       setProcessedVideoUrl(downloadUrl);
-      
+
       // Mostrar métricas ao user
       setMetrics({
         poseDetection: result.pose_detection_rate,
@@ -409,7 +415,7 @@ const handleVideoUpload = async (file: File, clickX: number, clickY: number) => 
       });
     }
   } catch (error) {
-    console.error('Upload failed:', error);
+    console.error("Upload failed:", error);
   } finally {
     setLoading(false);
   }
@@ -421,11 +427,13 @@ const handleVideoUpload = async (file: File, clickX: number, clickY: number) => 
 ## 🎯 Fluxo de UX Recomendado
 
 ### 1. Gravação/Seleção do Vídeo
+
 - User grava ou seleciona um vídeo de perfil (vista lateral)
 - Idealmente 5-30 segundos de duração
 - Boa iluminação para melhor deteção
 
 ### 2. Seleção do Ponto Inicial
+
 - Mostrar o **primeiro frame** do vídeo
 - User toca/clica **em qualquer parte do disco/peso**
 - Guardar as coordenadas `(x, y)` do toque
@@ -444,11 +452,13 @@ const handleVideoUpload = async (file: File, clickX: number, clickY: number) => 
 ```
 
 ### 3. Envio para Processamento
+
 - Mostrar loading/progress
 - Tempo estimado: 10-30 segundos (depende do tamanho)
 - Possível mostrar mensagem: "A analisar o teu movimento..."
 
 ### 4. Apresentação do Resultado
+
 - Reproduzir vídeo processado
 - Mostrar métricas:
   - ✅ Taxa de deteção de pose
@@ -461,17 +471,20 @@ const handleVideoUpload = async (file: File, clickX: number, clickY: number) => 
 ## ⚠️ Notas Importantes
 
 ### Limitações
+
 - **Duração máxima**: 120 segundos
 - **Tamanho máximo**: 500 MB
 - **Formatos suportados**: mp4, mov, avi, mkv, webm
 
 ### Melhores Práticas
+
 1. **Vista lateral** - O vídeo deve ser gravado de perfil
 2. **Corpo inteiro visível** - Incluir da cabeça aos pés
 3. **Disco/peso visível** - Deve ser circular e distinguível
 4. **Boa iluminação** - Evitar contra-luz
 
 ### Tratamento de Erros
+
 ```json
 // Vídeo muito longo
 {
@@ -516,6 +529,7 @@ curl -X POST "https://barbell-path-tracker-production.up.railway.app/track/full"
 ## 📞 Suporte
 
 Dúvidas? Contacta a equipa de backend:
+
 - Slack: #athlifyr-api
 - Email: backend@athlifyr.com
 

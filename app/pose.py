@@ -15,6 +15,38 @@ mp_drawing_styles = mp.solutions.drawing_styles
 # Athlifyr brand color (golden) - #f5c356 in BGR
 ATHLIFYR_COLOR_BGR = (86, 195, 245)
 
+# ============================================================
+# SHARED VISUAL STYLE CONSTANTS - Consistent across all endpoints
+# ============================================================
+
+# Skeleton colors (BGR format)
+SKELETON_LINE_COLOR = (57, 255, 20)      # Neon green for lines
+SKELETON_JOINT_BORDER = (0, 255, 255)    # Yellow border for joint circles
+SKELETON_JOINT_CENTER = (0, 0, 0)        # Black center fill
+SKELETON_ANGLE_COLOR = (0, 255, 255)     # Yellow for angle text
+
+# Skeleton dimensions
+SKELETON_LINE_THICKNESS = 5              # Thick lines for visibility
+SKELETON_JOINT_OUTER_MAJOR = 18          # Outer radius for major joints (hip, knee, shoulder)
+SKELETON_JOINT_INNER_MAJOR = 12          # Inner radius for major joints
+SKELETON_JOINT_OUTER_MINOR = 12          # Outer radius for minor joints (ankle, elbow, wrist)
+SKELETON_JOINT_INNER_MINOR = 8           # Inner radius for minor joints
+SKELETON_JOINT_DOT = 4                   # Center dot radius
+
+# Angle label style
+ANGLE_FONT = cv2.FONT_HERSHEY_SIMPLEX
+ANGLE_FONT_SCALE = 1.1
+ANGLE_FONT_THICKNESS = 3
+ANGLE_DEGREE_RADIUS = 4
+
+# Watermark style (heavier weight for prominence)
+WATERMARK_TEXT = "Athlifyr"
+WATERMARK_FONT = cv2.FONT_HERSHEY_SIMPLEX
+WATERMARK_FONT_SCALE = 1.2               # Bigger text
+WATERMARK_FONT_THICKNESS = 3             # Heavier weight
+WATERMARK_SHADOW_THICKNESS = 5           # Thicker shadow
+WATERMARK_MARGIN = 20                    # Margin from edges
+
 
 # Key landmarks for fitness/weightlifting analysis
 # These are the most important for analyzing lifts
@@ -48,6 +80,106 @@ KEY_LANDMARKS = {
     "left_foot_index": mp_pose.PoseLandmark.LEFT_FOOT_INDEX,
     "right_foot_index": mp_pose.PoseLandmark.RIGHT_FOOT_INDEX,
 }
+
+
+# ============================================================
+# SHARED DRAWING UTILITIES - Used by both endpoints for consistency
+# ============================================================
+
+def draw_skeleton_line(output: np.ndarray, pt1: tuple, pt2: tuple, thickness: int = None) -> None:
+    """Draw a thick neon green skeleton line."""
+    if pt1 is None or pt2 is None:
+        return
+    t = thickness if thickness else SKELETON_LINE_THICKNESS
+    cv2.line(output, pt1, pt2, SKELETON_LINE_COLOR, t, cv2.LINE_AA)
+
+
+def draw_skeleton_joint(output: np.ndarray, center: tuple, is_major: bool = False) -> None:
+    """Draw a professional joint marker (yellow border, black center)."""
+    if center is None:
+        return
+    
+    if is_major:
+        radius_outer = SKELETON_JOINT_OUTER_MAJOR
+        radius_inner = SKELETON_JOINT_INNER_MAJOR
+    else:
+        radius_outer = SKELETON_JOINT_OUTER_MINOR
+        radius_inner = SKELETON_JOINT_INNER_MINOR
+    
+    # Outer yellow ring
+    cv2.circle(output, center, radius_outer, SKELETON_JOINT_BORDER, 3, cv2.LINE_AA)
+    # Inner black fill
+    cv2.circle(output, center, radius_inner, SKELETON_JOINT_CENTER, -1, cv2.LINE_AA)
+    # Center accent dot
+    cv2.circle(output, center, SKELETON_JOINT_DOT, SKELETON_JOINT_BORDER, -1, cv2.LINE_AA)
+
+
+def draw_angle_label(output: np.ndarray, center: tuple, angle_value: float, offset_x: int = 25, offset_y: int = -10) -> None:
+    """Draw angle value next to a joint with degree symbol."""
+    if center is None or angle_value is None:
+        return
+    
+    text = f"{int(angle_value)}"
+    text_pos = (center[0] + offset_x, center[1] + offset_y)
+    
+    # Get text size for degree symbol positioning
+    (text_w, text_h), _ = cv2.getTextSize(text, ANGLE_FONT, ANGLE_FONT_SCALE, ANGLE_FONT_THICKNESS)
+    
+    # Shadow
+    cv2.putText(output, text, (text_pos[0] + 2, text_pos[1] + 2),
+                ANGLE_FONT, ANGLE_FONT_SCALE, (0, 0, 0), ANGLE_FONT_THICKNESS + 2, cv2.LINE_AA)
+    # Main text (yellow)
+    cv2.putText(output, text, text_pos,
+                ANGLE_FONT, ANGLE_FONT_SCALE, SKELETON_ANGLE_COLOR, ANGLE_FONT_THICKNESS, cv2.LINE_AA)
+    
+    # Degree symbol as small circle
+    degree_center = (text_pos[0] + text_w + 8, text_pos[1] - text_h + 8)
+    cv2.circle(output, degree_center, ANGLE_DEGREE_RADIUS + 1, (0, 0, 0), 2, cv2.LINE_AA)  # Shadow
+    cv2.circle(output, degree_center, ANGLE_DEGREE_RADIUS, SKELETON_ANGLE_COLOR, 2, cv2.LINE_AA)  # Yellow ring
+
+
+def draw_watermark(output: np.ndarray) -> None:
+    """Draw Athlifyr watermark in bottom right corner with heavy weight."""
+    h, w = output.shape[:2]
+    
+    # Calculate text size
+    (text_w, text_h), _ = cv2.getTextSize(WATERMARK_TEXT, WATERMARK_FONT, WATERMARK_FONT_SCALE, WATERMARK_FONT_THICKNESS)
+    
+    # Position in bottom right
+    pos_x = w - text_w - WATERMARK_MARGIN
+    pos_y = h - WATERMARK_MARGIN
+    
+    # Shadow (thick black)
+    cv2.putText(output, WATERMARK_TEXT, (pos_x + 2, pos_y + 2),
+                WATERMARK_FONT, WATERMARK_FONT_SCALE, (0, 0, 0), WATERMARK_SHADOW_THICKNESS, cv2.LINE_AA)
+    # Main text (golden Athlifyr color)
+    cv2.putText(output, WATERMARK_TEXT, (pos_x, pos_y),
+                WATERMARK_FONT, WATERMARK_FONT_SCALE, ATHLIFYR_COLOR_BGR, WATERMARK_FONT_THICKNESS, cv2.LINE_AA)
+
+
+def calculate_angle_from_points(pt1: tuple, pt2: tuple, pt3: tuple) -> Optional[float]:
+    """Calculate angle at pt2 between pt1-pt2-pt3."""
+    if pt1 is None or pt2 is None or pt3 is None:
+        return None
+    
+    import math
+    
+    # Vectors
+    v1 = (pt1[0] - pt2[0], pt1[1] - pt2[1])
+    v2 = (pt3[0] - pt2[0], pt3[1] - pt2[1])
+    
+    # Dot product and magnitudes
+    dot = v1[0] * v2[0] + v1[1] * v2[1]
+    mag1 = math.sqrt(v1[0]**2 + v1[1]**2)
+    mag2 = math.sqrt(v2[0]**2 + v2[1]**2)
+    
+    if mag1 == 0 or mag2 == 0:
+        return None
+    
+    cos_angle = max(-1, min(1, dot / (mag1 * mag2)))
+    angle = math.degrees(math.acos(cos_angle))
+    
+    return angle
 
 
 @dataclass
@@ -289,7 +421,9 @@ def draw_pose_skeleton(
     draw_angles: bool = True
 ) -> np.ndarray:
     """
-    Draw skeleton overlay on frame with Athlifyr branding.
+    Draw skeleton overlay on frame with Athlifyr branding (SIDE PROFILE view).
+    
+    Uses shared visual style for consistency with full body endpoint.
     
     Args:
         frame: BGR image
@@ -300,37 +434,17 @@ def draw_pose_skeleton(
         Frame with skeleton drawn
     """
     if not pose_result.detected:
-        # Draw "No pose detected" message
-        cv2.putText(
-            frame,
-            "Pose not detected",
-            (20, 40),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1.0,
-            (0, 0, 255),
-            2
-        )
+        cv2.putText(frame, "Pose not detected", (20, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2)
         return frame
     
     output = frame.copy()
-    h, w = frame.shape[:2]
     
     # Create landmark lookup
     lm_dict = {lm.name: lm for lm in pose_result.landmarks}
     
-    # ============================================================
-    # PRO FITNESS ANALYSIS STYLE - Like professional motion analysis
-    # Green neon lines, big joint circles, angle labels at joints
-    # ============================================================
-    
-    # Colors (BGR format)
-    NEON_GREEN = (57, 255, 20)       # Bright neon green for lines
-    JOINT_BORDER = (0, 255, 255)     # Yellow border for circles
-    JOINT_CENTER = (0, 0, 0)         # Black center
-    ANGLE_COLOR = (0, 255, 255)      # Yellow for angle text
-    
     def get_best_side():
-        """Determine which side of the body is more visible (left or right)"""
+        """Determine which side of the body is more visible"""
         left_landmarks = ["left_shoulder", "left_hip", "left_knee", "left_ankle"]
         right_landmarks = ["right_shoulder", "right_hip", "right_knee", "right_ankle"]
         
@@ -346,77 +460,6 @@ def draw_pose_skeleton(
             return (lm.pixel_x, lm.pixel_y)
         return None
     
-    def draw_pro_line(pt1, pt2, thickness=4):
-        """Draw a thick neon green line"""
-        if pt1 is None or pt2 is None:
-            return
-        # Main line (neon green)
-        cv2.line(output, pt1, pt2, NEON_GREEN, thickness, cv2.LINE_AA)
-    
-    def draw_big_joint(center, radius_outer=18, radius_inner=12):
-        """Draw a big professional joint marker (yellow border, black center)"""
-        if center is None:
-            return
-        # Outer yellow ring
-        cv2.circle(output, center, radius_outer, JOINT_BORDER, 3, cv2.LINE_AA)
-        # Inner black fill
-        cv2.circle(output, center, radius_inner, JOINT_CENTER, -1, cv2.LINE_AA)
-        # Small center dot (optional accent)
-        cv2.circle(output, center, 4, JOINT_BORDER, -1, cv2.LINE_AA)
-    
-    def draw_angle_label(center, angle_value, offset_x=25, offset_y=-10):
-        """Draw angle value next to a joint with degree symbol"""
-        if center is None or angle_value is None:
-            return
-        
-        # Use simple number without special char (OpenCV doesn't support Unicode well)
-        text = f"{int(angle_value)}"
-        font = cv2.FONT_HERSHEY_SIMPLEX
-        font_scale = 1.2
-        thickness = 3
-        
-        # Position text near the joint
-        text_pos = (center[0] + offset_x, center[1] + offset_y)
-        
-        # Get text size to position the degree symbol
-        (text_w, text_h), _ = cv2.getTextSize(text, font, font_scale, thickness)
-        
-        # Draw shadow for better visibility
-        cv2.putText(output, text, (text_pos[0] + 2, text_pos[1] + 2), 
-                    font, font_scale, (0, 0, 0), thickness + 2, cv2.LINE_AA)
-        # Draw main text (yellow)
-        cv2.putText(output, text, text_pos, 
-                    font, font_scale, ANGLE_COLOR, thickness, cv2.LINE_AA)
-        
-        # Draw degree symbol as a small circle (°)
-        degree_center = (text_pos[0] + text_w + 8, text_pos[1] - text_h + 8)
-        cv2.circle(output, degree_center, 5, (0, 0, 0), 2, cv2.LINE_AA)  # Shadow
-        cv2.circle(output, degree_center, 4, ANGLE_COLOR, 2, cv2.LINE_AA)  # Yellow ring
-    
-    def calculate_angle(pt1, pt2, pt3):
-        """Calculate angle at pt2 between pt1-pt2-pt3"""
-        if pt1 is None or pt2 is None or pt3 is None:
-            return None
-        
-        import math
-        
-        # Vectors
-        v1 = (pt1[0] - pt2[0], pt1[1] - pt2[1])
-        v2 = (pt3[0] - pt2[0], pt3[1] - pt2[1])
-        
-        # Dot product and magnitudes
-        dot = v1[0] * v2[0] + v1[1] * v2[1]
-        mag1 = math.sqrt(v1[0]**2 + v1[1]**2)
-        mag2 = math.sqrt(v2[0]**2 + v2[1]**2)
-        
-        if mag1 == 0 or mag2 == 0:
-            return None
-        
-        cos_angle = max(-1, min(1, dot / (mag1 * mag2)))
-        angle = math.degrees(math.acos(cos_angle))
-        
-        return angle
-    
     # Determine which side is most visible
     side = get_best_side()
     
@@ -427,75 +470,46 @@ def draw_pose_skeleton(
     ankle = get_point(f"{side}_ankle")
     
     # ============================================================
-    # DRAW THE PRO SKELETON (3 main segments)
+    # DRAW SKELETON LINES (using shared style)
     # ============================================================
     
-    LINE_THICK = 5
-    
     # 1. TORSO - shoulder to hip
-    draw_pro_line(shoulder, hip, LINE_THICK)
+    draw_skeleton_line(output, shoulder, hip)
     
-    # 2. UPPER LEG - hip to knee (thigh)
-    draw_pro_line(hip, knee, LINE_THICK)
+    # 2. UPPER LEG - hip to knee
+    draw_skeleton_line(output, hip, knee)
     
-    # 3. LOWER LEG - knee to ankle (shin)
-    draw_pro_line(knee, ankle, LINE_THICK)
+    # 3. LOWER LEG - knee to ankle
+    draw_skeleton_line(output, knee, ankle)
     
     # ============================================================
     # CALCULATE ANGLES
     # ============================================================
     
-    # Hip angle (shoulder-hip-knee)
-    hip_angle = calculate_angle(shoulder, hip, knee)
-    
-    # Knee angle (hip-knee-ankle)
-    knee_angle = calculate_angle(hip, knee, ankle)
+    hip_angle = calculate_angle_from_points(shoulder, hip, knee)
+    knee_angle = calculate_angle_from_points(hip, knee, ankle)
     
     # ============================================================
-    # DRAW BIG JOINT MARKERS
+    # DRAW JOINT MARKERS (using shared style)
     # ============================================================
     
-    # Main joints with big circles
-    draw_big_joint(shoulder, 16, 10)
-    draw_big_joint(hip, 20, 14)      # Bigger for hip (main pivot)
-    draw_big_joint(knee, 20, 14)     # Bigger for knee (main pivot)
-    draw_big_joint(ankle, 14, 8)
+    draw_skeleton_joint(output, shoulder, is_major=True)
+    draw_skeleton_joint(output, hip, is_major=True)
+    draw_skeleton_joint(output, knee, is_major=True)
+    draw_skeleton_joint(output, ankle, is_major=False)
     
     # ============================================================
-    # DRAW ANGLE LABELS AT JOINTS
+    # DRAW ANGLE LABELS (using shared style)
     # ============================================================
     
     if draw_angles:
-        # Hip angle - position to the right of hip
         if hip and hip_angle:
-            draw_angle_label(hip, hip_angle, offset_x=30, offset_y=-15)
-        
-        # Knee angle - position to the right of knee
+            draw_angle_label(output, hip, hip_angle, offset_x=30, offset_y=-15)
         if knee and knee_angle:
-            draw_angle_label(knee, knee_angle, offset_x=30, offset_y=-15)
+            draw_angle_label(output, knee, knee_angle, offset_x=30, offset_y=-15)
     
-    # Draw Athlifyr watermark
-    watermark = "Athlifyr"
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    (text_w, _), _ = cv2.getTextSize(watermark, font, 1.0, 2)
-    cv2.putText(
-        output,
-        watermark,
-        (w - text_w - 15 + 2, h - 15 + 2),
-        font,
-        1.0,
-        (0, 0, 0),
-        3
-    )
-    cv2.putText(
-        output,
-        watermark,
-        (w - text_w - 15, h - 15),
-        font,
-        1.0,
-        ATHLIFYR_COLOR_BGR,
-        2
-    )
+    # Draw watermark (using shared style - heavier weight)
+    draw_watermark(output)
     
     return output
 
@@ -911,22 +925,16 @@ def draw_full_body_skeleton(frame: np.ndarray, pose_result: PoseResult, draw_ang
     """
     Draw FULL BODY skeleton with all connections (not just side profile).
     
+    Uses shared visual style for consistency with side profile endpoint.
     This version shows both sides of the body for front/back views.
     """
     if not pose_result.detected:
         return frame
     
     output = frame.copy()
-    h, w = frame.shape[:2]
     
     # Create landmark lookup
     lm_dict = {lm.name: lm for lm in pose_result.landmarks}
-    
-    # Colors (BGR format)
-    NEON_GREEN = (57, 255, 20)       # Bright neon green for lines
-    JOINT_BORDER = (0, 255, 255)     # Yellow border for circles
-    JOINT_CENTER = (0, 0, 0)         # Black center
-    ANGLE_COLOR = (0, 255, 255)      # Yellow for angle text
     
     # All body connections for full body view
     connections = [
@@ -959,68 +967,56 @@ def draw_full_body_skeleton(frame: np.ndarray, pose_result: PoseResult, draw_ang
             return (lm.pixel_x, lm.pixel_y)
         return None
     
-    # Draw all connections
+    # Draw all connections using shared style
     for start_name, end_name in connections:
         pt1 = get_point(start_name)
         pt2 = get_point(end_name)
-        if pt1 and pt2:
-            cv2.line(output, pt1, pt2, NEON_GREEN, 4, cv2.LINE_AA)
+        draw_skeleton_line(output, pt1, pt2)
     
-    # Draw joint markers
-    key_joints = ["left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
-                  "left_wrist", "right_wrist", "left_hip", "right_hip",
-                  "left_knee", "right_knee", "left_ankle", "right_ankle"]
+    # Draw joint markers using shared style
+    major_joints = ["left_shoulder", "right_shoulder", "left_hip", "right_hip",
+                    "left_knee", "right_knee"]
+    minor_joints = ["left_elbow", "right_elbow", "left_wrist", "right_wrist",
+                    "left_ankle", "right_ankle"]
     
-    for joint_name in key_joints:
+    for joint_name in major_joints:
         pt = get_point(joint_name)
-        if pt:
-            # Bigger markers for major joints
-            is_major = "hip" in joint_name or "knee" in joint_name or "shoulder" in joint_name
-            radius_outer = 14 if is_major else 10
-            radius_inner = 10 if is_major else 7
-            
-            cv2.circle(output, pt, radius_outer, JOINT_BORDER, 2, cv2.LINE_AA)
-            cv2.circle(output, pt, radius_inner, JOINT_CENTER, -1, cv2.LINE_AA)
-            cv2.circle(output, pt, 3, JOINT_BORDER, -1, cv2.LINE_AA)
+        draw_skeleton_joint(output, pt, is_major=True)
     
-    # Draw angles if requested
+    for joint_name in minor_joints:
+        pt = get_point(joint_name)
+        draw_skeleton_joint(output, pt, is_major=False)
+    
+    # Draw angles if requested using shared style
     if draw_angles and pose_result.angles:
-        def draw_angle_at_joint(joint_name: str, angle_key: str, offset_x: int, offset_y: int):
-            if angle_key in pose_result.angles and pose_result.angles[angle_key]:
-                pt = get_point(joint_name)
-                if pt:
-                    angle_val = pose_result.angles[angle_key]
-                    text = f"{int(angle_val)}"
-                    font = cv2.FONT_HERSHEY_SIMPLEX
-                    text_pos = (pt[0] + offset_x, pt[1] + offset_y)
-                    
-                    # Get text size for degree symbol
-                    (text_w, text_h), _ = cv2.getTextSize(text, font, 0.9, 2)
-                    
-                    # Shadow
-                    cv2.putText(output, text, (text_pos[0] + 2, text_pos[1] + 2),
-                                font, 0.9, (0, 0, 0), 4, cv2.LINE_AA)
-                    # Main text
-                    cv2.putText(output, text, text_pos,
-                                font, 0.9, ANGLE_COLOR, 2, cv2.LINE_AA)
-                    # Degree symbol
-                    degree_center = (text_pos[0] + text_w + 6, text_pos[1] - text_h + 6)
-                    cv2.circle(output, degree_center, 4, (0, 0, 0), 2, cv2.LINE_AA)
-                    cv2.circle(output, degree_center, 3, ANGLE_COLOR, 2, cv2.LINE_AA)
+        # Left side angles
+        if "left_knee" in pose_result.angles and pose_result.angles["left_knee"]:
+            pt = get_point("left_knee")
+            if pt:
+                draw_angle_label(output, pt, pose_result.angles["left_knee"], 25, -10)
         
-        # Draw angles at joints
-        draw_angle_at_joint("left_knee", "left_knee", 20, -10)
-        draw_angle_at_joint("right_knee", "right_knee", -60, -10)
-        draw_angle_at_joint("left_hip", "back_angle", 20, -10)
-        draw_angle_at_joint("left_elbow", "left_elbow", 20, -10)
-        draw_angle_at_joint("right_elbow", "right_elbow", -60, -10)
+        if "right_knee" in pose_result.angles and pose_result.angles["right_knee"]:
+            pt = get_point("right_knee")
+            if pt:
+                draw_angle_label(output, pt, pose_result.angles["right_knee"], -70, -10)
+        
+        if "back_angle" in pose_result.angles and pose_result.angles["back_angle"]:
+            pt = get_point("left_hip")
+            if pt:
+                draw_angle_label(output, pt, pose_result.angles["back_angle"], 25, -10)
+        
+        if "left_elbow" in pose_result.angles and pose_result.angles["left_elbow"]:
+            pt = get_point("left_elbow")
+            if pt:
+                draw_angle_label(output, pt, pose_result.angles["left_elbow"], 25, -10)
+        
+        if "right_elbow" in pose_result.angles and pose_result.angles["right_elbow"]:
+            pt = get_point("right_elbow")
+            if pt:
+                draw_angle_label(output, pt, pose_result.angles["right_elbow"], -70, -10)
     
-    # Draw Athlifyr watermark
-    watermark = "Athlifyr"
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    (text_w, _), _ = cv2.getTextSize(watermark, font, 1.0, 2)
-    cv2.putText(output, watermark, (w - text_w - 15 + 2, h - 15 + 2), font, 1.0, (0, 0, 0), 3, cv2.LINE_AA)
-    cv2.putText(output, watermark, (w - text_w - 15, h - 15), font, 1.0, ATHLIFYR_COLOR_BGR, 2, cv2.LINE_AA)
+    # Draw watermark using shared style (heavier weight)
+    draw_watermark(output)
     
     return output
 
