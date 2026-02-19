@@ -1,0 +1,71 @@
+"""Pydantic models for request/response validation."""
+
+from enum import Enum
+from typing import Optional, List
+from pydantic import BaseModel, Field, model_validator
+
+
+class TrackingDirection(str, Enum):
+    FORWARD = "forward"
+    BOTH = "both"
+
+
+class OverlayType(str, Enum):
+    POINTS = "points"
+    LINE = "line"
+    BOTH = "both"
+
+
+class TrackingMetadata(BaseModel):
+    """Metadata for tracking request."""
+    seed_x: int = Field(..., ge=0, description="X coordinate of seed point in pixels")
+    seed_y: int = Field(..., ge=0, description="Y coordinate of seed point in pixels")
+    seed_time_ms: Optional[int] = Field(None, ge=0, description="Timestamp in milliseconds where seed point was selected")
+    seed_frame: Optional[int] = Field(None, ge=0, description="Frame index where seed point was selected")
+    direction: TrackingDirection = Field(default=TrackingDirection.BOTH, description="Tracking direction")
+    overlay: OverlayType = Field(default=OverlayType.BOTH, description="Type of overlay to draw")
+    smoothing: bool = Field(default=True, description="Apply temporal smoothing to trajectory")
+    output_fps: Optional[float] = Field(None, gt=0, description="Output video FPS (keep original if not specified)")
+    max_duration_sec: Optional[float] = Field(default=120.0, gt=0, le=300, description="Maximum video duration to process in seconds")
+
+    @model_validator(mode='after')
+    def check_seed_time_or_frame(self):
+        if self.seed_time_ms is None and self.seed_frame is None:
+            raise ValueError("Either seed_time_ms or seed_frame must be provided")
+        return self
+
+
+class FrameData(BaseModel):
+    """Tracking data for a single frame."""
+    frame: int = Field(..., description="Frame index")
+    t_ms: float = Field(..., description="Timestamp in milliseconds")
+    x: float = Field(..., description="X coordinate of tracked point")
+    y: float = Field(..., description="Y coordinate of tracked point")
+    confidence: float = Field(..., ge=0, le=1, description="Tracking confidence score")
+
+
+class TrackingSummary(BaseModel):
+    """Summary metrics for the tracking result."""
+    total_travel_px: float = Field(..., description="Total distance traveled in pixels")
+    max_vertical_displacement_px: float = Field(..., description="Maximum vertical displacement in pixels")
+    max_horizontal_displacement_px: float = Field(..., description="Maximum horizontal displacement in pixels")
+    tracking_success_rate: float = Field(..., ge=0, le=100, description="Percentage of frames successfully tracked")
+    total_frames: int = Field(..., description="Total number of frames processed")
+    tracked_frames: int = Field(..., description="Number of frames successfully tracked")
+
+
+class TrackingResponse(BaseModel):
+    """Response model for tracking endpoint."""
+    success: bool = Field(..., description="Whether tracking was successful")
+    message: str = Field(..., description="Status message")
+    video_url: Optional[str] = Field(None, description="URL to download processed video")
+    frames: List[FrameData] = Field(default_factory=list, description="Tracking data per frame")
+    summary: Optional[TrackingSummary] = Field(None, description="Summary metrics")
+    error: Optional[str] = Field(None, description="Error message if tracking failed")
+
+
+class HealthResponse(BaseModel):
+    """Health check response."""
+    status: str = Field(..., description="Service status")
+    version: str = Field(..., description="API version")
+    opencv_version: str = Field(..., description="OpenCV version")
