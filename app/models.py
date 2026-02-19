@@ -79,20 +79,19 @@ class BoundingBox(BaseModel):
     height: int = Field(..., description="Height of bounding box")
 
 
-class DetectedItem(BaseModel):
-    """A single detected barbell/plate."""
-    x: int = Field(..., description="X coordinate of center point")
-    y: int = Field(..., description="Y coordinate of center point")
-    bbox: BoundingBox = Field(..., description="Bounding box of detected object")
+class DetectedPlate(BaseModel):
+    """Detected weight plate."""
+    center_x: int = Field(..., description="X coordinate of plate center")
+    center_y: int = Field(..., description="Y coordinate of plate center")
+    radius: int = Field(..., description="Radius of detected plate")
     confidence: float = Field(..., ge=0, le=1, description="Detection confidence")
-    label: str = Field(..., description="Object type: 'plate' or 'barbell'")
+    bbox: BoundingBox = Field(..., description="Bounding box of plate")
 
 
-class SuggestedSeed(BaseModel):
-    """Suggested seed point for tracking."""
-    x: int = Field(..., description="Suggested X coordinate")
-    y: int = Field(..., description="Suggested Y coordinate")
-    confidence: float = Field(..., ge=0, le=1, description="Confidence score")
+class SeedPoint(BaseModel):
+    """Seed point for tracking."""
+    x: int = Field(..., description="X coordinate")
+    y: int = Field(..., description="Y coordinate")
 
 
 class DetectionResponse(BaseModel):
@@ -102,6 +101,9 @@ class DetectionResponse(BaseModel):
     frame_width: int = Field(..., description="Frame width in pixels")
     frame_height: int = Field(..., description="Frame height in pixels")
     frame_index: int = Field(..., description="Frame index analyzed")
-    detections: List[DetectedItem] = Field(default_factory=list, description="All detected objects")
-    suggested_seed: Optional[SuggestedSeed] = Field(None, description="Best suggested seed point for tracking")
+    click_x: int = Field(..., description="X coordinate where user clicked")
+    click_y: int = Field(..., description="Y coordinate where user clicked")
+    detected: bool = Field(..., description="Whether a plate was detected at click point")
+    plate: Optional[DetectedPlate] = Field(None, description="Detected plate info")
+    seed_point: SeedPoint = Field(..., description="Recommended seed point for tracking")
     error: Optional[str] = Field(None, description="Error message if detection failed")

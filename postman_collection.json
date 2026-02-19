@@ -55,7 +55,7 @@
 			"name": "Detect Barbell",
 			"item": [
 				{
-					"name": "Detect - Auto (Railway)",
+					"name": "Detect - Click Point (Railway)",
 					"request": {
 						"method": "POST",
 						"header": [],
@@ -67,37 +67,24 @@
 									"type": "file",
 									"src": "",
 									"description": "Seleciona o ficheiro de vídeo (mp4, mov, avi)"
-								}
-							]
-						},
-						"url": {
-							"raw": "{{railway_url}}/detect",
-							"host": ["{{railway_url}}"],
-							"path": ["detect"]
-						},
-						"description": "Deteta automaticamente a posição da barra no frame do meio do vídeo"
-					},
-					"response": []
-				},
-				{
-					"name": "Detect - Specific Frame (Railway)",
-					"request": {
-						"method": "POST",
-						"header": [],
-						"body": {
-							"mode": "formdata",
-							"formdata": [
+								},
 								{
-									"key": "video",
-									"type": "file",
-									"src": "",
-									"description": "Seleciona o ficheiro de vídeo"
+									"key": "click_x",
+									"value": "300",
+									"type": "text",
+									"description": "Coordenada X onde clicaste no peso"
+								},
+								{
+									"key": "click_y",
+									"value": "400",
+									"type": "text",
+									"description": "Coordenada Y onde clicaste no peso"
 								},
 								{
 									"key": "frame_index",
 									"value": "0",
 									"type": "text",
-									"description": "Índice do frame a analisar"
+									"description": "Frame a analisar (0 = primeiro frame)"
 								}
 							]
 						},
@@ -106,12 +93,12 @@
 							"host": ["{{railway_url}}"],
 							"path": ["detect"]
 						},
-						"description": "Deteta a barra num frame específico"
+						"description": "Deteta o disco/peso na zona onde clicaste e retorna o centro exato do círculo"
 					},
 					"response": []
 				},
 				{
-					"name": "Detect - By Timestamp (Railway)",
+					"name": "Detect - Click Point (Local)",
 					"request": {
 						"method": "POST",
 						"header": [],
@@ -125,35 +112,16 @@
 									"description": "Seleciona o ficheiro de vídeo"
 								},
 								{
-									"key": "time_ms",
-									"value": "2000",
+									"key": "click_x",
+									"value": "300",
 									"type": "text",
-									"description": "Timestamp em milissegundos"
-								}
-							]
-						},
-						"url": {
-							"raw": "{{railway_url}}/detect",
-							"host": ["{{railway_url}}"],
-							"path": ["detect"]
-						},
-						"description": "Deteta a barra num timestamp específico"
-					},
-					"response": []
-				},
-				{
-					"name": "Detect - Auto (Local)",
-					"request": {
-						"method": "POST",
-						"header": [],
-						"body": {
-							"mode": "formdata",
-							"formdata": [
+									"description": "Coordenada X onde clicaste no peso"
+								},
 								{
-									"key": "video",
-									"type": "file",
-									"src": "",
-									"description": "Seleciona o ficheiro de vídeo"
+									"key": "click_y",
+									"value": "400",
+									"type": "text",
+									"description": "Coordenada Y onde clicaste no peso"
 								}
 							]
 						},
@@ -162,7 +130,7 @@
 							"host": ["{{base_url}}"],
 							"path": ["detect"]
 						},
-						"description": "Deteta automaticamente a posição da barra (local)"
+						"description": "Deteta o disco/peso na zona onde clicaste (local)"
 					},
 					"response": []
 				}

@@ -14,10 +14,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from .models import (
     TrackingMetadata, TrackingResponse, HealthResponse,
     TrackingDirection, OverlayType,
-    DetectionResponse, DetectedItem, BoundingBox, SuggestedSeed
+    DetectionResponse, DetectedPlate, BoundingBox, SeedPoint
 )
 from .processing import process_video, OUTPUT_DIR, cleanup_old_files
-from .detection import analyze_frame_for_barbell
+from .detection import detect_plate_at_click
 
 
 # Application metadata
@@ -203,28 +203,34 @@ async def track_barbell(
 @app.post("/detect", response_model=DetectionResponse)
 async def detect_barbell(
     video: UploadFile = File(..., description="Video file (mp4, mov, avi)"),
-    frame_index: Optional[int] = Form(None, ge=0, description="Frame index to analyze (default: middle frame)"),
+    click_x: int = Form(..., ge=0, description="X coordinate where user clicked"),
+    click_y: int = Form(..., ge=0, description="Y coordinate where user clicked"),
+    frame_index: Optional[int] = Form(None, ge=0, description="Frame index to analyze (default: 0)"),
     time_ms: Optional[int] = Form(None, ge=0, description="Timestamp in ms to analyze")
 ):
     """
-    Automatically detect barbell/plate position in a video frame.
+    Detect weight plate at the point where user clicked.
     
-    Use this endpoint to get suggested seed coordinates before calling /track.
+    User clicks on the weight plate in their app, sends those coordinates here,
+    and this endpoint finds the exact circle/plate and returns its center.
     
     ## Parameters
     - **video**: Video file (mp4, mov, avi, mkv, webm)
-    - **frame_index**: Specific frame index to analyze (optional)
-    - **time_ms**: Timestamp in ms to analyze (optional, default: middle of video)
+    - **click_x**: X coordinate where user clicked on the plate
+    - **click_y**: Y coordinate where user clicked on the plate
+    - **frame_index**: Frame index to analyze (default: 0 - first frame)
+    - **time_ms**: Timestamp in ms to analyze (alternative to frame_index)
     
     ## Returns
     JSON response with:
-    - **detections**: List of detected barbell/plate positions
-    - **suggested_seed**: Best suggested seed point for tracking
-    - **frame_width/height**: Frame dimensions for reference
+    - **detected**: Whether a circular plate was found at click point
+    - **plate**: Detected plate info (center, radius, bbox)
+    - **seed_point**: The coordinates to use for tracking (plate center or click point)
     
     ## Usage
-    1. Call this endpoint first to get suggested coordinates
-    2. Use the suggested_seed values as seed_x/seed_y in /track endpoint
+    1. User taps on the weight plate in your mobile app
+    2. Send click_x, click_y along with video to this endpoint
+    3. Use the returned seed_point.x and seed_point.y in /track endpoint
     """
     # Validate file extension
     if video.filename:
@@ -269,8 +275,8 @@ async def detect_barbell(
         elif time_ms is not None:
             target_frame = min(int((time_ms / 1000.0) * fps), total_frames - 1)
         else:
-            # Default: use middle frame (typically good for lifting videos)
-            target_frame = total_frames // 2
+            # Default: first frame
+            target_frame = 0
         
         # Seek to target frame
         cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame)
@@ -280,41 +286,47 @@ async def detect_barbell(
         if not ret or frame is None:
             raise HTTPException(status_code=400, detail="Could not read video frame")
         
-        # Run detection
-        result = analyze_frame_for_barbell(frame)
+        # Run detection at click point
+        result = detect_plate_at_click(frame, click_x, click_y)
         
         # Build response
-        detections = []
-        for det in result["detections"]:
-            detections.append(DetectedItem(
-                x=det["x"],
-                y=det["y"],
+        plate = None
+        if result["detected"] and result["plate"]:
+            p = result["plate"]
+            plate = DetectedPlate(
+                center_x=p["center_x"],
+                center_y=p["center_y"],
+                radius=p["radius"],
+                confidence=p["confidence"],
                 bbox=BoundingBox(
-                    x=det["bbox"]["x"],
-                    y=det["bbox"]["y"],
-                    width=det["bbox"]["width"],
-                    height=det["bbox"]["height"]
-                ),
-                confidence=det["confidence"],
-                label=det["label"]
-            ))
-        
-        suggested = None
-        if result["suggested_seed"]:
-            suggested = SuggestedSeed(
-                x=result["suggested_seed"]["x"],
-                y=result["suggested_seed"]["y"],
-                confidence=result["suggested_seed"]["confidence"]
+                    x=p["bbox"]["x"],
+                    y=p["bbox"]["y"],
+                    width=p["bbox"]["width"],
+                    height=p["bbox"]["height"]
+                )
             )
+        
+        seed = SeedPoint(
+            x=result["seed_point"]["x"],
+            y=result["seed_point"]["y"]
+        )
+        
+        if result["detected"]:
+            message = f"Plate detected! Center at ({seed.x}, {seed.y}), radius {plate.radius}px"
+        else:
+            message = result.get("message", "No plate detected. Using click coordinates.")
         
         return DetectionResponse(
             success=True,
-            message=f"Found {len(detections)} potential barbell/plate locations",
+            message=message,
             frame_width=result["frame_width"],
             frame_height=result["frame_height"],
             frame_index=target_frame,
-            detections=detections,
-            suggested_seed=suggested
+            click_x=click_x,
+            click_y=click_y,
+            detected=result["detected"],
+            plate=plate,
+            seed_point=seed
         )
         
     except HTTPException:
