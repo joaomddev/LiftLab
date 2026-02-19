@@ -39,13 +39,13 @@ ANGLE_FONT_SCALE = 1.1
 ANGLE_FONT_THICKNESS = 3
 ANGLE_DEGREE_RADIUS = 4
 
-# Watermark style (heavier weight for prominence)
-WATERMARK_TEXT = "Athlifyr"
-WATERMARK_FONT = cv2.FONT_HERSHEY_SIMPLEX
-WATERMARK_FONT_SCALE = 1.2               # Bigger text
-WATERMARK_FONT_THICKNESS = 3             # Heavier weight
-WATERMARK_SHADOW_THICKNESS = 5           # Thicker shadow
-WATERMARK_MARGIN = 20                    # Margin from edges
+# Watermark style - MODERN & INSTAGRAMMABLE
+WATERMARK_TEXT = "ATHLIFYR"              # ALL CAPS for modern look
+WATERMARK_FONT = cv2.FONT_HERSHEY_DUPLEX # Cleaner, more modern font
+WATERMARK_FONT_SCALE = 1.8               # Much bigger
+WATERMARK_FONT_THICKNESS = 2             # Clean thickness (not too heavy)
+WATERMARK_SHADOW_OFFSET = 3              # Shadow offset
+WATERMARK_MARGIN = 25                    # Margin from edges
 
 
 # Key landmarks for fitness/weightlifting analysis
@@ -139,20 +139,25 @@ def draw_angle_label(output: np.ndarray, center: tuple, angle_value: float, offs
 
 
 def draw_watermark(output: np.ndarray) -> None:
-    """Draw Athlifyr watermark in bottom right corner with heavy weight."""
+    """Draw ATHLIFYR watermark - modern, clean, instagrammable style."""
     h, w = output.shape[:2]
     
     # Calculate text size
-    (text_w, text_h), _ = cv2.getTextSize(WATERMARK_TEXT, WATERMARK_FONT, WATERMARK_FONT_SCALE, WATERMARK_FONT_THICKNESS)
+    (text_w, text_h), baseline = cv2.getTextSize(WATERMARK_TEXT, WATERMARK_FONT, WATERMARK_FONT_SCALE, WATERMARK_FONT_THICKNESS)
     
     # Position in bottom right
     pos_x = w - text_w - WATERMARK_MARGIN
     pos_y = h - WATERMARK_MARGIN
     
-    # Shadow (thick black)
-    cv2.putText(output, WATERMARK_TEXT, (pos_x + 2, pos_y + 2),
-                WATERMARK_FONT, WATERMARK_FONT_SCALE, (0, 0, 0), WATERMARK_SHADOW_THICKNESS, cv2.LINE_AA)
-    # Main text (golden Athlifyr color)
+    # Layer 1: Outer glow (soft dark shadow for depth)
+    cv2.putText(output, WATERMARK_TEXT, (pos_x + WATERMARK_SHADOW_OFFSET, pos_y + WATERMARK_SHADOW_OFFSET),
+                WATERMARK_FONT, WATERMARK_FONT_SCALE, (0, 0, 0), WATERMARK_FONT_THICKNESS + 4, cv2.LINE_AA)
+    
+    # Layer 2: Subtle dark outline for crispness
+    cv2.putText(output, WATERMARK_TEXT, (pos_x, pos_y),
+                WATERMARK_FONT, WATERMARK_FONT_SCALE, (30, 30, 30), WATERMARK_FONT_THICKNESS + 2, cv2.LINE_AA)
+    
+    # Layer 3: Main text (golden Athlifyr color) - clean and bold
     cv2.putText(output, WATERMARK_TEXT, (pos_x, pos_y),
                 WATERMARK_FONT, WATERMARK_FONT_SCALE, ATHLIFYR_COLOR_BGR, WATERMARK_FONT_THICKNESS, cv2.LINE_AA)
 
