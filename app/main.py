@@ -621,7 +621,6 @@ async def debug_detect(
     corretamente para o disco da barra.
     """
     import json
-    import base64
     import numpy as np
 
     # Validate extension
@@ -700,19 +699,20 @@ async def debug_detect(
                 "message": "Nenhum disco circular detectado nesta posição.",
             }
 
-        # Encode preview as JPEG and convert to base64
-        _, jpeg_buf = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 90])
-        preview_b64 = base64.b64encode(jpeg_buf.tobytes()).decode("ascii")
+        # Save preview as JPEG file and return it directly
+        preview_filename = f"debug_{uuid.uuid4().hex[:8]}.jpg"
+        preview_path = str(OUTPUT_DIR / preview_filename)
+        cv2.imwrite(preview_path, preview, [cv2.IMWRITE_JPEG_QUALITY, 90])
 
-        # Also encode the raw frame (without annotations) for reference
-        _, raw_buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
-        raw_b64 = base64.b64encode(raw_buf.tobytes()).decode("ascii")
-
-        return JSONResponse(content={
-            "detection": detection_json,
-            "preview_image": f"data:image/jpeg;base64,{preview_b64}",
-            "raw_frame": f"data:image/jpeg;base64,{raw_b64}",
-        })
+        from fastapi.responses import Response
+        return Response(
+            content=open(preview_path, "rb").read(),
+            media_type="image/jpeg",
+            headers={
+                "Content-Disposition": f'inline; filename="{preview_filename}"',
+                "X-Detection-Result": json.dumps(detection_json, ensure_ascii=False),
+            },
+        )
 
     except HTTPException:
         raise
