@@ -885,8 +885,7 @@ def process_full_analysis_video(
     output_path: str,
     tracking_result,  # TrackingResult from tracker
     show_angles: bool = True,
-    max_duration_sec: float = 120.0,
-    debug_seed: Optional[tuple] = None,  # (x, y) seed point — draws a red X for debug
+    max_duration_sec: float = 120.0
 ) -> Dict[str, Any]:
     """
     Process video with BOTH barbell tracking AND pose estimation.
@@ -1082,31 +1081,15 @@ def process_full_analysis_video(
                 cv2.putText(output_frame, watermark, (w - text_w - 15 + 2, h - 15 + 2), font, 1.0, (0, 0, 0), 3)
                 cv2.putText(output_frame, watermark, (w - text_w - 15, h - 15), font, 1.0, ATHLIFYR_COLOR_BGR, 2)
             
-            # ============================================================
-            # DEBUG: draw red X at seed point on every frame
-            # ============================================================
-            if debug_seed is not None:
-                _sx, _sy = int(debug_seed[0]), int(debug_seed[1])
-                _arm = 18  # half-length of each arm in pixels
-                _thick = 3
-                # Red X
-                cv2.line(output_frame, (_sx - _arm, _sy - _arm), (_sx + _arm, _sy + _arm),
-                         (0, 0, 255), _thick, cv2.LINE_AA)
-                cv2.line(output_frame, (_sx + _arm, _sy - _arm), (_sx - _arm, _sy + _arm),
-                         (0, 0, 255), _thick, cv2.LINE_AA)
-                # White circle so it stands out on any background
-                cv2.circle(output_frame, (_sx, _sy), _arm + 4, (255, 255, 255), 1, cv2.LINE_AA)
-                # Coordinate label with shadow
-                _label = f"seed ({_sx},{_sy})"
-                _lx, _ly = _sx + _arm + 6, _sy + 6
-                cv2.putText(output_frame, _label, (_lx + 1, _ly + 1),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 2, cv2.LINE_AA)
-                cv2.putText(output_frame, _label, (_lx, _ly),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 1, cv2.LINE_AA)
-
             out.write(output_frame)
             frames_processed += 1
             current_frame_idx += 1
+    
+    cap.release()
+    out.release()
+
+    # Re-encode to H.264 Baseline + faststart for universal browser/mobile support
+    reencode_h264(output_path, output_path)
 
     # Calculate average angles
     avg_angles = {}
