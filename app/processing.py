@@ -206,7 +206,7 @@ def render_output_video(
             show_frame_info=False,  # No frame/time text
             show_bbox=False,
             trail_fade=True,
-            show_watermark=True  # Athlifyr watermark on bottom right
+            show_watermark=False
         )
     )
     

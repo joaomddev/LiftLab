@@ -691,9 +691,6 @@ def draw_pose_skeleton(
         if knee and knee_angle:
             draw_angle_label(output, knee, knee_angle, offset_x=30, offset_y=-15)
     
-    # Draw watermark (using shared style - heavier weight)
-    draw_watermark(output)
-    
     return output
 
 
@@ -840,14 +837,8 @@ def process_pose_video(
                 )
                 output_frame = draw_pose_skeleton(frame, pose_result, draw_angles=show_angles)
             else:
-                # No pose detected, just add watermark
+                # No pose detected
                 output_frame = frame.copy()
-                h, w = frame.shape[:2]
-                watermark = "Athlifyr"
-                font = cv2.FONT_HERSHEY_SIMPLEX
-                (text_w, _), _ = cv2.getTextSize(watermark, font, 1.0, 2)
-                cv2.putText(output_frame, watermark, (w - text_w - 15 + 2, h - 15 + 2), font, 1.0, (0, 0, 0), 3)
-                cv2.putText(output_frame, watermark, (w - text_w - 15, h - 15), font, 1.0, ATHLIFYR_COLOR_BGR, 2)
             
             out.write(output_frame)
             frames_processed += 1
@@ -1072,14 +1063,6 @@ def process_full_analysis_video(
                     "frame_width": width,
                     "frame_height": height,
                 })
-                
-                # No pose, just add watermark
-                h, w = frame.shape[:2]
-                watermark = "Athlifyr"
-                font = cv2.FONT_HERSHEY_SIMPLEX
-                (text_w, _), _ = cv2.getTextSize(watermark, font, 1.0, 2)
-                cv2.putText(output_frame, watermark, (w - text_w - 15 + 2, h - 15 + 2), font, 1.0, (0, 0, 0), 3)
-                cv2.putText(output_frame, watermark, (w - text_w - 15, h - 15), font, 1.0, ATHLIFYR_COLOR_BGR, 2)
             
             out.write(output_frame)
             frames_processed += 1
@@ -1212,9 +1195,6 @@ def draw_full_body_skeleton(frame: np.ndarray, pose_result: PoseResult, draw_ang
             pt = get_point("right_elbow")
             if pt:
                 draw_angle_label(output, pt, pose_result.angles["right_elbow"], -70, -10)
-    
-    # Draw watermark using shared style (heavier weight)
-    draw_watermark(output)
     
     return output
 
@@ -1358,14 +1338,7 @@ def process_body_analysis_video(
                     "frame_height": height,
                 })
                 
-                # Just add watermark
                 output_frame = frame.copy()
-                h, w = frame.shape[:2]
-                watermark = "Athlifyr"
-                font = cv2.FONT_HERSHEY_SIMPLEX
-                (text_w, _), _ = cv2.getTextSize(watermark, font, 1.0, 2)
-                cv2.putText(output_frame, watermark, (w - text_w - 15 + 2, h - 15 + 2), font, 1.0, (0, 0, 0), 3)
-                cv2.putText(output_frame, watermark, (w - text_w - 15, h - 15), font, 1.0, ATHLIFYR_COLOR_BGR, 2)
             
             out.write(output_frame)
             frames_processed += 1

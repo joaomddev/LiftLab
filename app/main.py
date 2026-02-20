@@ -48,7 +48,7 @@ Apenas análise de pose sem tracking de barra.
 
 ---
 
-**Watermark "Athlifyr"** incluído em todos os vídeos processados.
+**Watermark "Athlifyr"** removido — vídeos limpos sem sobreposição de marca.
 """
 
 app = FastAPI(
@@ -130,7 +130,6 @@ async def analyze_full(
     - **Linha dourada** a seguir o caminho da barra
     - **Esqueleto verde néon** com pose do atleta
     - **Ângulos** da anca e joelho em tempo real
-    - **Watermark "Athlifyr"**
     
     ## Parâmetros
     - **video**: Ficheiro de vídeo (vista lateral/perfil)
@@ -388,7 +387,6 @@ async def analyze_body(
     Processa um vídeo e desenha o esqueleto completo:
     - **Esqueleto verde néon** com todos os pontos do corpo
     - **Ângulos** de todas as articulações principais
-    - **Watermark "Athlifyr"**
     
     **Não requer seleção de ponto** - apenas envia o vídeo!
     
