@@ -67,7 +67,7 @@ app.add_middleware(
 )
 
 # Config
-ALLOWED_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
+ALLOWED_EXTENSIONS = {".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".3gp", ".3gpp", ".ts", ".mts", ".m2ts", ".flv"}
 MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
 
 

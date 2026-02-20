@@ -14,8 +14,33 @@
 | Duração máxima — `/analyze/full` | **30 s** (default: 20 s) |
 | Duração máxima — `/analyze/body` | **30 s** (default: 20 s) |
 | Duração máxima — `/track` | **60 s** (default: 30 s) |
-| Formatos aceites | `mp4`, `mov`, `avi`, `mkv`, `webm` |
+| Formatos aceites | ver tabela abaixo |
 | Codec de output | **H.264** (Baseline profile, yuv420p) |
+
+---
+
+## Formatos de vídeo aceites (input)
+
+A validação é feita por extensão **e** por abertura real do ficheiro (OpenCV). Qualquer container suportado pelo ffmpeg instalado no servidor é aceite.
+
+| Extensão | Container | Fonte típica | Codecs suportados |
+|---|---|---|---|
+| `.mp4`, `.m4v` | MPEG-4 | Android, GoPro, câmeras | H.264, HEVC, MPEG-4 |
+| `.mov` | QuickTime | **iPhone / iPad** | H.264, HEVC (H.265) |
+| `.avi` | AVI | Windows, câmeras antigas | H.264, XVID, MPEG-4 |
+| `.mkv` | Matroska | PC, conversores | qualquer |
+| `.webm` | WebM | Browser (MediaRecorder API) | VP8, VP9 |
+| `.3gp`, `.3gpp` | 3GPP | Android antigo | H.264, AAC |
+| `.ts`, `.mts`, `.m2ts` | MPEG-TS / AVCHD | Câmeras Sony, Panasonic | H.264, MPEG-2 |
+| `.flv` | Flash Video | streams, exports antigos | H.264 |
+
+> **Nota:** A extensão não garante compatibilidade — o que importa é o codec dentro do ficheiro. Se o OpenCV não conseguir abrir o vídeo, a API devolve `400 Vídeo inválido`.
+
+### O que **não** é suportado
+- `.heic`, `.heif` — são **imagens**, não vídeos
+- `.wmv` — codec proprietário Microsoft, sem suporte no Linux
+- Vídeos com **DRM** (protecção de cópia)
+- AV1 em versões antigas do ffmpeg (raro na prática)
 
 ---
 
