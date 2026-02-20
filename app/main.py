@@ -21,7 +21,7 @@ from .processing import OUTPUT_DIR, cleanup_old_files
 from .detection import find_circle_at_point
 from .pose import process_full_analysis_video, process_body_analysis_video
 from .tracker import BarbellTracker, TrackerType
-from .video_io import validate_video_file
+from .video_io import validate_video_file, downscale_if_needed
 
 
 # Application metadata
@@ -190,49 +190,60 @@ async def analyze_full(
         
         # ── Run all CPU-bound work in a thread so the event loop stays free ──
         def _run_full_analysis():
-            _final_seed_x = seed_x
-            _final_seed_y = seed_y
-            _detected_radius = None
+            # Downscale to 1080p before any OpenCV/MediaPipe work to prevent OOM
+            _input_path = downscale_if_needed(temp_video_path)
+            _scaled = _input_path != temp_video_path  # True if a new temp file was created
+            try:
+                _final_seed_x = seed_x
+                _final_seed_y = seed_y
+                _detected_radius = None
 
-            if auto_detect:
-                cap = cv2.VideoCapture(temp_video_path)
-                try:
-                    frame_idx = seed_frame if seed_frame is not None else 0
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-                    ret, frame = cap.read()
-                    if ret and frame is not None:
-                        detected = find_circle_at_point(frame, seed_x, seed_y)
-                        if detected:
-                            _final_seed_x = detected.center_x
-                            _final_seed_y = detected.center_y
-                            _detected_radius = detected.radius
-                finally:
-                    cap.release()
+                if auto_detect:
+                    cap = cv2.VideoCapture(_input_path)
+                    try:
+                        frame_idx = seed_frame if seed_frame is not None else 0
+                        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+                        ret, frame = cap.read()
+                        if ret and frame is not None:
+                            detected = find_circle_at_point(frame, seed_x, seed_y)
+                            if detected:
+                                _final_seed_x = detected.center_x
+                                _final_seed_y = detected.center_y
+                                _detected_radius = detected.radius
+                    finally:
+                        cap.release()
 
-            tracker = BarbellTracker(
-                tracker_type=TrackerType.CSRT,
-                roi_size=120,
-                confidence_threshold=0.3,
-                use_refinement=True,
-                smoothing=True,
-                smoothing_window=5
-            )
-            _tracking_result = tracker.track_bidirectional(
-                temp_video_path, video_info,
-                _final_seed_x, _final_seed_y, seed_frame or 0
-            )
-            _tracking_success = _tracking_result.success and len(_tracking_result.valid_points) >= 2
+                tracker = BarbellTracker(
+                    tracker_type=TrackerType.CSRT,
+                    roi_size=120,
+                    confidence_threshold=0.3,
+                    use_refinement=True,
+                    smoothing=True,
+                    smoothing_window=5
+                )
+                _tracking_result = tracker.track_bidirectional(
+                    _input_path, video_info,
+                    _final_seed_x, _final_seed_y, seed_frame or 0
+                )
+                _tracking_success = _tracking_result.success and len(_tracking_result.valid_points) >= 2
 
-            _output_filename = f"full_{uuid.uuid4().hex[:8]}.mp4"
-            _output_path = str(OUTPUT_DIR / _output_filename)
-            _stats = process_full_analysis_video(
-                input_path=temp_video_path,
-                output_path=_output_path,
-                tracking_result=_tracking_result if _tracking_success else None,
-                show_angles=show_angles,
-                max_duration_sec=max_duration_sec or 20.0
-            )
-            return _final_seed_x, _final_seed_y, _detected_radius, _tracking_result, _tracking_success, _output_filename, _stats
+                _output_filename = f"full_{uuid.uuid4().hex[:8]}.mp4"
+                _output_path = str(OUTPUT_DIR / _output_filename)
+                _stats = process_full_analysis_video(
+                    input_path=_input_path,
+                    output_path=_output_path,
+                    tracking_result=_tracking_result if _tracking_success else None,
+                    show_angles=show_angles,
+                    max_duration_sec=max_duration_sec or 20.0
+                )
+                return _final_seed_x, _final_seed_y, _detected_radius, _tracking_result, _tracking_success, _output_filename, _stats
+            finally:
+                # Remove the downscaled temp file if one was created
+                if _scaled:
+                    try:
+                        os.unlink(_input_path)
+                    except Exception:
+                        pass
 
         loop = asyncio.get_event_loop()
         async with _get_semaphore():
@@ -410,15 +421,26 @@ async def analyze_body(
         
         # ── Run CPU-bound processing in a thread so the event loop stays free ──
         def _run_body_analysis():
-            _output_filename = f"body_{uuid.uuid4().hex[:8]}.mp4"
-            _output_path = str(OUTPUT_DIR / _output_filename)
-            _stats = process_body_analysis_video(
-                input_path=temp_video_path,
-                output_path=_output_path,
-                show_angles=show_angles,
-                max_duration_sec=max_duration_sec or 20.0
-            )
-            return _output_filename, _stats
+            # Downscale to 1080p before any OpenCV/MediaPipe work to prevent OOM
+            _input_path = downscale_if_needed(temp_video_path)
+            _scaled = _input_path != temp_video_path
+            try:
+                _output_filename = f"body_{uuid.uuid4().hex[:8]}.mp4"
+                _output_path = str(OUTPUT_DIR / _output_filename)
+                _stats = process_body_analysis_video(
+                    input_path=_input_path,
+                    output_path=_output_path,
+                    show_angles=show_angles,
+                    max_duration_sec=max_duration_sec or 20.0
+                )
+                return _output_filename, _stats
+            finally:
+                # Remove the downscaled temp file if one was created
+                if _scaled:
+                    try:
+                        os.unlink(_input_path)
+                    except Exception:
+                        pass
 
         loop = asyncio.get_event_loop()
         async with _get_semaphore():

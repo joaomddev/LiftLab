@@ -260,6 +260,8 @@ def validate_video_file(file_path: str, max_duration_sec: float = 120.0) -> Tupl
     Returns:
         Tuple of (is_valid, message, video_info)
     """
+    import os as _os
+
     if not os.path.exists(file_path):
         return False, "Video file does not exist", None
     
@@ -273,7 +275,20 @@ def validate_video_file(file_path: str, max_duration_sec: float = 120.0) -> Tupl
     
     if info.width == 0 or info.height == 0:
         return False, "Invalid video dimensions", None
-    
+
+    # Reject resolutions above the configured maximum to prevent OOM on the server.
+    max_dim = int(_os.getenv("MAX_VIDEO_DIMENSION", "1080"))
+    longest_side = max(info.width, info.height)
+    if longest_side > max_dim * 4:
+        # Hard block for extreme resolutions (e.g. 8K) that would certainly OOM.
+        return (
+            False,
+            f"Resolução demasiado elevada ({info.width}×{info.height}). "
+            f"Máximo suportado: {max_dim * 4}px no lado maior. "
+            f"Por favor redimensiona o vídeo antes de enviar.",
+            None,
+        )
+
     if info.duration_sec > max_duration_sec:
         return False, f"Video duration ({info.duration_sec:.1f}s) exceeds maximum ({max_duration_sec}s)", None
     
@@ -299,22 +314,33 @@ def save_temp_video(video_bytes: bytes, suffix: str = ".mp4") -> str:
     return path
 
 
-def reencode_h264(input_path: str, output_path: str) -> None:
+def reencode_h264(input_path: str, output_path: str, max_dimension: int = 1080) -> None:
     """
     Re-encode a video to H.264 (Baseline profile) with faststart for broad
     browser / mobile compatibility.
+
+    Automatically downscales the video so that its longest side does not
+    exceed *max_dimension* pixels (default 1080).  This prevents OOM kills
+    on memory-constrained servers when 4K / vertical-4K footage is uploaded.
+    Aspect ratio is always preserved; dimensions are rounded to the nearest
+    even number (required by libx264 yuv420p).
 
     Uses ffmpeg under the hood. The input file is replaced by the re-encoded
     output when *input_path* == *output_path*; otherwise the re-encoded file
     is written to *output_path* directly.
 
     Args:
-        input_path:  Path to the source video (any codec).
-        output_path: Destination path for the H.264 MP4.
+        input_path:     Path to the source video (any codec).
+        output_path:    Destination path for the H.264 MP4.
+        max_dimension:  Maximum pixels on the longest side (default 1080).
+                        Override via MAX_VIDEO_DIMENSION env var.
 
     Raises:
         VideoWriteError: If ffmpeg is not found or exits with a non-zero code.
     """
+    import os as _os
+    max_dimension = int(_os.getenv("MAX_VIDEO_DIMENSION", str(max_dimension)))
+
     ffmpeg_bin = shutil.which("ffmpeg")
     if ffmpeg_bin is None:
         raise VideoWriteError(
@@ -331,10 +357,21 @@ def reencode_h264(input_path: str, output_path: str) -> None:
     else:
         final_path = output_path
 
+    # Scale filter: shrink if the longest side exceeds max_dimension.
+    # `scale='if(gt(iw\,ih),min(iw\,D),-2):if(gt(iw\,ih),-2,min(ih\,D))'`
+    # simplifies to: scale w/h to max_dimension on the longer axis, keep
+    # the other axis proportional and divisible by 2.
+    D = max_dimension
+    scale_filter = (
+        f"scale='if(gt(iw,ih),min(iw,{D}),-2):"
+        f"if(gt(iw,ih),-2,min(ih,{D}))'"
+    )
+
     cmd = [
         ffmpeg_bin,
         "-y",                    # overwrite without asking
         "-i", input_path,
+        "-vf", scale_filter,     # downscale to max 1080p on longest side
         "-c:v", "libx264",
         "-profile:v", "baseline",
         "-level", "3.1",
@@ -364,3 +401,75 @@ def reencode_h264(input_path: str, output_path: str) -> None:
 
     if same_file:
         shutil.move(tmp_path, output_path)
+
+
+def downscale_if_needed(input_path: str, max_dimension: int = 1080) -> str:
+    """
+    Downscale the video to at most *max_dimension* pixels on its longest side
+    using ffmpeg, **only if the source exceeds that limit**.
+
+    This must be called on the raw upload *before* OpenCV / MediaPipe process
+    the video — processing 4K frames frame-by-frame causes OOM on the server.
+
+    Args:
+        input_path:    Path to the uploaded video.
+        max_dimension: Max pixels on the longest side (default 1080).
+                       Override via MAX_VIDEO_DIMENSION env var.
+
+    Returns:
+        - *input_path* unchanged if the video is already small enough.
+        - Path to a new temp file with the downscaled video otherwise.
+          The caller is responsible for deleting this temp file when done.
+    """
+    max_dimension = int(os.getenv("MAX_VIDEO_DIMENSION", str(max_dimension)))
+
+    # Read current dimensions without decoding all frames
+    cap = cv2.VideoCapture(input_path)
+    if not cap.isOpened():
+        return input_path  # can't read — let the normal pipeline fail gracefully
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    cap.release()
+
+    if max(w, h) <= max_dimension:
+        return input_path  # already small enough — nothing to do
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is None:
+        return input_path  # ffmpeg unavailable — fall through, will OOM or error later
+
+    fd, out_path = tempfile.mkstemp(suffix=".mp4")
+    os.close(fd)
+
+    D = max_dimension
+    scale_filter = (
+        f"scale='if(gt(iw,ih),min(iw,{D}),-2):"
+        f"if(gt(iw,ih),-2,min(ih,{D}))'"
+    )
+
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-i", input_path,
+        "-vf", scale_filter,
+        "-c:v", "libx264",
+        "-profile:v", "baseline",
+        "-level", "3.1",
+        "-pix_fmt", "yuv420p",
+        "-preset", "ultrafast",  # speed over compression — this is a pre-process step
+        "-crf", "23",
+        "-an",
+        "-movflags", "+faststart",
+        out_path,
+    ]
+
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+    if result.returncode != 0:
+        # Downscale failed — clean up and fall back to original (will likely OOM, but at least we tried)
+        try:
+            os.unlink(out_path)
+        except Exception:
+            pass
+        return input_path
+
+    return out_path
