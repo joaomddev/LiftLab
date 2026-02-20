@@ -10,7 +10,7 @@ from typing import Optional
 
 import cv2
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from .models import (
@@ -18,7 +18,7 @@ from .models import (
     FullAnalysisResponse, BodyAnalysisResponse
 )
 from .processing import OUTPUT_DIR, cleanup_old_files
-from .detection import find_circle_at_point
+from .detection import find_circle_at_point, draw_detection_preview
 from .pose import process_full_analysis_video, process_body_analysis_video
 from .tracker import BarbellTracker, TrackerType
 from .video_io import validate_video_file, downscale_if_needed, compress_if_needed
@@ -595,6 +595,135 @@ async def download_video(filename: str):
         media_type="video/mp4",
         filename=filename
     )
+
+
+# ============================================================
+# DEBUG - Detection Preview
+# ============================================================
+
+@app.post("/debug/detect", tags=["Debug"])
+async def debug_detect(
+    video: UploadFile = File(..., description="Vídeo para debug"),
+    seed_x: float = Form(..., ge=0, le=100, description="Posição X do peso em % da largura (0=esquerda, 100=direita)"),
+    seed_y: float = Form(..., ge=0, le=100, description="Posição Y do peso em % da altura (0=topo, 100=fundo)"),
+    seed_frame: Optional[int] = Form(0, ge=0, description="Frame onde verificar a deteção"),
+):
+    """
+    🔍 **DEBUG** - Deteção de disco
+
+    Envia um vídeo + coordenadas e recebe um JSON com:
+    - **detection**: dados do círculo detectado (centro, raio, área, bbox)
+    - **preview_image**: imagem JPEG em base64 com o frame anotado
+      (X vermelho = onde clicaste, círculo verde = disco detectado,
+       ponto magenta = centro calculado)
+
+    Útil para verificar se as coordenadas da app estão a apontar
+    corretamente para o disco da barra.
+    """
+    import json
+    import base64
+    import numpy as np
+
+    # Validate extension
+    if video.filename:
+        ext = Path(video.filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(status_code=400, detail=f"Formato não suportado: {ext}")
+
+    temp_video_path = None
+    try:
+        content = await video.read()
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(status_code=400, detail=f"Ficheiro demasiado grande. Máximo: {MAX_FILE_SIZE // (1024*1024)} MB")
+
+        suffix = Path(video.filename).suffix if video.filename else ".mp4"
+        fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
+        try:
+            os.write(fd, content)
+        finally:
+            os.close(fd)
+
+        # Open video and read the requested frame
+        cap = cv2.VideoCapture(temp_video_path)
+        if not cap.isOpened():
+            raise HTTPException(status_code=400, detail="Não foi possível abrir o vídeo")
+
+        try:
+            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            frame_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            frame_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+            frame_idx = min(seed_frame or 0, max(total_frames - 1, 0))
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                raise HTTPException(status_code=400, detail=f"Não foi possível ler o frame {frame_idx}")
+        finally:
+            cap.release()
+
+        # Convert seed percentages to pixels
+        px_x = int(round(seed_x / 100.0 * frame_w))
+        px_y = int(round(seed_y / 100.0 * frame_h))
+
+        # Run detection
+        detected = find_circle_at_point(frame, px_x, px_y)
+
+        # Draw preview image
+        preview = draw_detection_preview(frame, px_x, px_y, detected)
+
+        # Build detection result JSON
+        if detected:
+            area_px = round(3.14159265 * detected.radius * detected.radius, 1)
+            detection_json = {
+                "detected": True,
+                "seed_px": {"x": px_x, "y": px_y},
+                "seed_pct": {"x": round(seed_x, 2), "y": round(seed_y, 2)},
+                "frame": frame_idx,
+                "frame_size": {"width": frame_w, "height": frame_h},
+                "circle": {
+                    "center_x": detected.center_x,
+                    "center_y": detected.center_y,
+                    "radius": detected.radius,
+                    "confidence": detected.confidence,
+                    "area_px": area_px,
+                    "bbox": detected.bbox,
+                },
+            }
+        else:
+            detection_json = {
+                "detected": False,
+                "seed_px": {"x": px_x, "y": px_y},
+                "seed_pct": {"x": round(seed_x, 2), "y": round(seed_y, 2)},
+                "frame": frame_idx,
+                "frame_size": {"width": frame_w, "height": frame_h},
+                "circle": None,
+                "message": "Nenhum disco circular detectado nesta posição.",
+            }
+
+        # Encode preview as JPEG and convert to base64
+        _, jpeg_buf = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        preview_b64 = base64.b64encode(jpeg_buf.tobytes()).decode("ascii")
+
+        # Also encode the raw frame (without annotations) for reference
+        _, raw_buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        raw_b64 = base64.b64encode(raw_buf.tobytes()).decode("ascii")
+
+        return JSONResponse(content={
+            "detection": detection_json,
+            "preview_image": f"data:image/jpeg;base64,{preview_b64}",
+            "raw_frame": f"data:image/jpeg;base64,{raw_b64}",
+        })
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro no debug: {str(e)}")
+    finally:
+        if temp_video_path and os.path.exists(temp_video_path):
+            try:
+                os.unlink(temp_video_path)
+            except Exception:
+                pass
 
 
 # ============================================================
