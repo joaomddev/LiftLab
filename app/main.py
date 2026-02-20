@@ -18,7 +18,7 @@ from .models import (
     FullAnalysisResponse, BodyAnalysisResponse
 )
 from .processing import OUTPUT_DIR, cleanup_old_files
-from .detection import find_circle_at_point, draw_detection_preview
+from .detection import find_circle_at_point
 from .pose import process_full_analysis_video, process_body_analysis_video
 from .tracker import BarbellTracker, TrackerType
 from .video_io import validate_video_file, downscale_if_needed, compress_if_needed
@@ -601,64 +601,43 @@ async def download_video(filename: str):
 # DEBUG - Detection Preview
 # ============================================================
 
+ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
 @app.post("/debug/detect", tags=["Debug"])
 async def debug_detect(
-    video: UploadFile = File(..., description="Vídeo para debug"),
+    image: UploadFile = File(..., description="Imagem/frame do vídeo (jpg, png)"),
     seed_x: float = Form(..., ge=0, le=100, description="Posição X do peso em % da largura (0=esquerda, 100=direita)"),
     seed_y: float = Form(..., ge=0, le=100, description="Posição Y do peso em % da altura (0=topo, 100=fundo)"),
-    seed_frame: Optional[int] = Form(0, ge=0, description="Frame onde verificar a deteção"),
 ):
     """
-    🔍 **DEBUG** - Deteção de disco
+    🔍 **DEBUG** - Deteção de disco (recebe imagem, não vídeo)
 
-    Envia um vídeo + coordenadas e recebe um JSON com:
-    - **detection**: dados do círculo detectado (centro, raio, área, bbox)
-    - **preview_image**: imagem JPEG em base64 com o frame anotado
-      (X vermelho = onde clicaste, círculo verde = disco detectado,
-       ponto magenta = centro calculado)
-
-    Útil para verificar se as coordenadas da app estão a apontar
-    corretamente para o disco da barra.
+    Envia uma **foto/frame** + coordenadas (%) e recebe JSON com dados
+    do círculo detectado (centro, raio, área, bbox) para desenhar no frontend.
     """
-    import json
     import numpy as np
 
     # Validate extension
-    if video.filename:
-        ext = Path(video.filename).suffix.lower()
-        if ext not in ALLOWED_EXTENSIONS:
-            raise HTTPException(status_code=400, detail=f"Formato não suportado: {ext}")
+    if image.filename:
+        ext = Path(image.filename).suffix.lower()
+        if ext not in ALLOWED_IMAGE_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Formato não suportado: {ext}. Permitidos: {', '.join(ALLOWED_IMAGE_EXTENSIONS)}"
+            )
 
-    temp_video_path = None
     try:
-        content = await video.read()
-        if len(content) > MAX_FILE_SIZE:
-            raise HTTPException(status_code=400, detail=f"Ficheiro demasiado grande. Máximo: {MAX_FILE_SIZE // (1024*1024)} MB")
+        content = await image.read()
+        if len(content) > 20 * 1024 * 1024:  # 20 MB max for an image
+            raise HTTPException(status_code=400, detail="Imagem demasiado grande. Máximo: 20 MB")
 
-        suffix = Path(video.filename).suffix if video.filename else ".mp4"
-        fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
-        try:
-            os.write(fd, content)
-        finally:
-            os.close(fd)
+        # Decode image directly from memory (no temp file needed)
+        img_array = np.frombuffer(content, dtype=np.uint8)
+        frame = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
+        if frame is None:
+            raise HTTPException(status_code=400, detail="Não foi possível ler a imagem")
 
-        # Open video and read the requested frame
-        cap = cv2.VideoCapture(temp_video_path)
-        if not cap.isOpened():
-            raise HTTPException(status_code=400, detail="Não foi possível abrir o vídeo")
-
-        try:
-            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-            frame_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-            frame_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-
-            frame_idx = min(seed_frame or 0, max(total_frames - 1, 0))
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-            ret, frame = cap.read()
-            if not ret or frame is None:
-                raise HTTPException(status_code=400, detail=f"Não foi possível ler o frame {frame_idx}")
-        finally:
-            cap.release()
+        frame_h, frame_w = frame.shape[:2]
 
         # Convert seed percentages to pixels
         px_x = int(round(seed_x / 100.0 * frame_w))
@@ -667,9 +646,6 @@ async def debug_detect(
         # Run detection
         detected = find_circle_at_point(frame, px_x, px_y)
 
-        # Draw preview image
-        preview = draw_detection_preview(frame, px_x, px_y, detected)
-
         # Build detection result JSON
         if detected:
             area_px = round(3.14159265 * detected.radius * detected.radius, 1)
@@ -677,12 +653,14 @@ async def debug_detect(
                 "detected": True,
                 "seed_px": {"x": px_x, "y": px_y},
                 "seed_pct": {"x": round(seed_x, 2), "y": round(seed_y, 2)},
-                "frame": frame_idx,
                 "frame_size": {"width": frame_w, "height": frame_h},
                 "circle": {
                     "center_x": detected.center_x,
                     "center_y": detected.center_y,
                     "radius": detected.radius,
+                    "center_x_pct": round(detected.center_x / frame_w * 100, 2),
+                    "center_y_pct": round(detected.center_y / frame_h * 100, 2),
+                    "radius_pct": round(detected.radius / max(frame_w, frame_h) * 100, 2),
                     "confidence": detected.confidence,
                     "area_px": area_px,
                     "bbox": detected.bbox,
@@ -693,37 +671,18 @@ async def debug_detect(
                 "detected": False,
                 "seed_px": {"x": px_x, "y": px_y},
                 "seed_pct": {"x": round(seed_x, 2), "y": round(seed_y, 2)},
-                "frame": frame_idx,
                 "frame_size": {"width": frame_w, "height": frame_h},
                 "circle": None,
                 "message": "Nenhum disco circular detectado nesta posição.",
             }
 
-        # Save preview as JPEG file and return it directly
-        preview_filename = f"debug_{uuid.uuid4().hex[:8]}.jpg"
-        preview_path = str(OUTPUT_DIR / preview_filename)
-        cv2.imwrite(preview_path, preview, [cv2.IMWRITE_JPEG_QUALITY, 90])
-
-        from fastapi.responses import Response
-        return Response(
-            content=open(preview_path, "rb").read(),
-            media_type="image/jpeg",
-            headers={
-                "Content-Disposition": f'inline; filename="{preview_filename}"',
-                "X-Detection-Result": json.dumps(detection_json, ensure_ascii=False),
-            },
-        )
+        # Return JSON
+        return JSONResponse(content=detection_json)
 
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erro no debug: {str(e)}")
-    finally:
-        if temp_video_path and os.path.exists(temp_video_path):
-            try:
-                os.unlink(temp_video_path)
-            except Exception:
-                pass
 
 
 # ============================================================

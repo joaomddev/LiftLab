@@ -14,6 +14,7 @@
    - [POST /analyze/full](#post-analyzefull)
    - [POST /analyze/body](#post-analyzebody)
    - [GET /download/{filename}](#get-downloadfilename)
+   - [POST /debug/detect](#post-debugdetect) *(ver [documentação detalhada](DEBUG_DETECT_ENDPOINT.md))*
 3. [Exemplos de Integração](#exemplos-de-integração)
    - [Swift (iOS)](#swift-ios)
    - [Kotlin (Android)](#kotlin-android)
@@ -34,6 +35,7 @@ A **Athlifyr Video Analysis API** processa vídeos de fitness para:
 | --------------- | ---------------------------------- | ---------------------------------- |
 | `/analyze/full` | Tracking de barra + Pose de perfil | Deadlift, Squat, Clean, Snatch     |
 | `/analyze/body` | Apenas pose (corpo inteiro)        | Mobilidade, Stretching, Form check |
+| `/debug/detect` | Testar deteção do disco (imagem)   | Debug / verificação antes de análise |
 
 ### Características Visuais
 
