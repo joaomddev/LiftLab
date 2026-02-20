@@ -1,8 +1,10 @@
 """Athlifyr Video Analysis API - Simplified endpoints."""
 
+import asyncio
 import os
 import uuid
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
@@ -69,6 +71,11 @@ app.add_middleware(
 # Config
 ALLOWED_EXTENSIONS = {".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".3gp", ".3gpp", ".ts", ".mts", ".m2ts", ".flv"}
 MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
+PROCESSING_TIMEOUT_SEC = 120  # Hard timeout for any processing job
+
+# Thread pool for CPU-bound processing (MediaPipe, OpenCV, ffmpeg)
+# Keeps the asyncio event loop free to handle /health and other requests
+_executor = ThreadPoolExecutor(max_workers=2)
 
 
 # ============================================================
@@ -169,60 +176,64 @@ async def analyze_full(
         if not is_valid or video_info is None:
             raise HTTPException(status_code=400, detail=f"Vídeo inválido: {message}")
         
-        # Auto-detect plate center if enabled
-        final_seed_x = seed_x
-        final_seed_y = seed_y
-        detected_radius = None
-        
-        if auto_detect:
-            cap = cv2.VideoCapture(temp_video_path)
-            try:
-                frame_idx = seed_frame if seed_frame is not None else 0
-                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-                ret, frame = cap.read()
-                
-                if ret and frame is not None:
-                    detected = find_circle_at_point(frame, seed_x, seed_y)
-                    if detected:
-                        final_seed_x = detected.center_x
-                        final_seed_y = detected.center_y
-                        detected_radius = detected.radius
-            finally:
-                cap.release()
-        
-        # Initialize tracker
-        tracker = BarbellTracker(
-            tracker_type=TrackerType.CSRT,
-            roi_size=120,
-            confidence_threshold=0.3,
-            use_refinement=True,
-            smoothing=True,
-            smoothing_window=5
-        )
-        
-        # Perform bidirectional tracking
-        tracking_result = tracker.track_bidirectional(
-            temp_video_path,
-            video_info,
-            final_seed_x,
-            final_seed_y,
-            seed_frame or 0
-        )
-        
-        tracking_success = tracking_result.success and len(tracking_result.valid_points) >= 2
-        
-        # Generate output filename
-        output_filename = f"full_{uuid.uuid4().hex[:8]}.mp4"
+        # ── Run all CPU-bound work in a thread so the event loop stays free ──
+        def _run_full_analysis():
+            _final_seed_x = seed_x
+            _final_seed_y = seed_y
+            _detected_radius = None
+
+            if auto_detect:
+                cap = cv2.VideoCapture(temp_video_path)
+                try:
+                    frame_idx = seed_frame if seed_frame is not None else 0
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+                    ret, frame = cap.read()
+                    if ret and frame is not None:
+                        detected = find_circle_at_point(frame, seed_x, seed_y)
+                        if detected:
+                            _final_seed_x = detected.center_x
+                            _final_seed_y = detected.center_y
+                            _detected_radius = detected.radius
+                finally:
+                    cap.release()
+
+            tracker = BarbellTracker(
+                tracker_type=TrackerType.CSRT,
+                roi_size=120,
+                confidence_threshold=0.3,
+                use_refinement=True,
+                smoothing=True,
+                smoothing_window=5
+            )
+            _tracking_result = tracker.track_bidirectional(
+                temp_video_path, video_info,
+                _final_seed_x, _final_seed_y, seed_frame or 0
+            )
+            _tracking_success = _tracking_result.success and len(_tracking_result.valid_points) >= 2
+
+            _output_filename = f"full_{uuid.uuid4().hex[:8]}.mp4"
+            _output_path = str(OUTPUT_DIR / _output_filename)
+            _stats = process_full_analysis_video(
+                input_path=temp_video_path,
+                output_path=_output_path,
+                tracking_result=_tracking_result if _tracking_success else None,
+                show_angles=show_angles,
+                max_duration_sec=max_duration_sec or 20.0
+            )
+            return _final_seed_x, _final_seed_y, _detected_radius, _tracking_result, _tracking_success, _output_filename, _stats
+
+        loop = asyncio.get_event_loop()
+        try:
+            (final_seed_x, final_seed_y, detected_radius,
+             tracking_result, tracking_success,
+             output_filename, stats) = await asyncio.wait_for(
+                loop.run_in_executor(_executor, _run_full_analysis),
+                timeout=PROCESSING_TIMEOUT_SEC
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="Processamento excedeu o tempo limite. Tente com um vídeo mais curto.")
+
         output_path = str(OUTPUT_DIR / output_filename)
-        
-        # Process video with BOTH tracking and pose
-        stats = process_full_analysis_video(
-            input_path=temp_video_path,
-            output_path=output_path,
-            tracking_result=tracking_result if tracking_success else None,
-            show_angles=show_angles,
-            max_duration_sec=max_duration_sec or 20.0
-        )
         
         # Build video URL
         video_url = f"/download/{output_filename}"
@@ -384,17 +395,26 @@ async def analyze_body(
         if not is_valid or video_info is None:
             raise HTTPException(status_code=400, detail=f"Vídeo inválido: {message}")
         
-        # Generate output filename
-        output_filename = f"body_{uuid.uuid4().hex[:8]}.mp4"
-        output_path = str(OUTPUT_DIR / output_filename)
-        
-        # Process video with full body pose
-        stats = process_body_analysis_video(
-            input_path=temp_video_path,
-            output_path=output_path,
-            show_angles=show_angles,
-            max_duration_sec=max_duration_sec or 20.0
-        )
+        # ── Run CPU-bound processing in a thread so the event loop stays free ──
+        def _run_body_analysis():
+            _output_filename = f"body_{uuid.uuid4().hex[:8]}.mp4"
+            _output_path = str(OUTPUT_DIR / _output_filename)
+            _stats = process_body_analysis_video(
+                input_path=temp_video_path,
+                output_path=_output_path,
+                show_angles=show_angles,
+                max_duration_sec=max_duration_sec or 20.0
+            )
+            return _output_filename, _stats
+
+        loop = asyncio.get_event_loop()
+        try:
+            output_filename, stats = await asyncio.wait_for(
+                loop.run_in_executor(_executor, _run_body_analysis),
+                timeout=PROCESSING_TIMEOUT_SEC
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="Processamento excedeu o tempo limite. Tente com um vídeo mais curto.")
         
         # Build video URL
         video_url = f"/download/{output_filename}"
