@@ -38,9 +38,11 @@ ENV PORT=8000
 EXPOSE 8000
 
 # Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=15s --start-period=15s --retries=5 \
     CMD curl -f http://localhost:8000/health || exit 1
 
 # Run the application (Railway sets PORT env variable)
-# 2 workers: one handles heavy processing, the other stays free for health checks
-CMD uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --timeout-keep-alive 120
+# 1 uvicorn worker: heavy MediaPipe/OpenCV jobs are offloaded to a thread-pool
+# inside the app, so a single process is more stable under memory pressure.
+# Increase --timeout-keep-alive to survive slow clients / reverse-proxy timeouts.
+CMD uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 300 --limit-concurrency 10 --timeout-graceful-shutdown 30

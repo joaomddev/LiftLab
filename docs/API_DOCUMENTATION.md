@@ -81,8 +81,8 @@ GET /health
 | `seed_y`           | int   | ✅ Sim      | Coordenada Y onde o user tocou no peso             |
 | `seed_frame`       | int   | Não         | Frame onde o ponto foi selecionado (default: 0)    |
 | `show_angles`      | bool  | Não         | Mostrar ângulos no vídeo (default: true)           |
-| `max_duration_sec` | float | Não         | Duração máxima em segundos (default: 60, max: 120) |
-| `auto_detect`      | bool  | Não         | Auto-detectar centro do disco (default: true)      |
+| `max_duration_sec` | float | Não         | Duração máxima em segundos (default: 20, max: 30) |
+| `auto_detect`      | bool  | Não         | Auto-detectar centro do disco (default: true)     |
 
 #### Resposta de Sucesso (200 OK)
 
@@ -135,11 +135,12 @@ GET /health
 
 #### Parâmetros (multipart/form-data)
 
-| Campo              | Tipo  | Obrigatório | Descrição                                                |
-| ------------------ | ----- | ----------- | -------------------------------------------------------- |
-| `video`            | File  | ✅ Sim      | Vídeo de qualquer ângulo (.mp4, .mov, .avi, .mkv, .webm) |
-| `show_angles`      | bool  | Não         | Mostrar ângulos no vídeo (default: true)                 |
-| `max_duration_sec` | float | Não         | Duração máxima em segundos (default: 60, max: 120)       |
+| Campo                 | Tipo  | Obrigatório | Descrição                                                |
+| --------------------- | ----- | ----------- | -------------------------------------------------------- |
+| `video`               | File  | ✅ Sim      | Vídeo de qualquer ângulo (.mp4, .mov, .avi, .mkv, .webm) |
+| `show_angles`         | bool  | Não         | Mostrar ângulos no vídeo (default: true)                 |
+| `max_duration_sec`    | float | Não         | Duração máxima em segundos (default: 20, max: 30)        |
+| `include_skeleton_3d` | bool  | Não         | Incluir dados 3D por frame (default: false)              |
 
 > ⚡ **Mais simples!** Não precisa selecionar ponto - basta enviar o vídeo.
 
@@ -226,7 +227,7 @@ Download do vídeo processado.
 - **200 OK**: Retorna o ficheiro de vídeo (video/mp4)
 - **404 Not Found**: Vídeo não existe ou expirou
 
-> ⏰ **Nota:** Os vídeos são automaticamente apagados após ~1 hora.
+> ⏰ **Nota:** Os vídeos são automaticamente apagados após ~1 minuto. Fazer o download imediatamente após receber a `video_url`.
 
 ---
 
@@ -1233,14 +1234,16 @@ curl -o resultado.mp4 "https://barbell-path-tracker-production.up.railway.app/do
 
 ## Limites e Restrições
 
-| Recurso                        | Limite                        |
-| ------------------------------ | ----------------------------- |
-| **Tamanho máximo do ficheiro** | 500 MB                        |
-| **Duração máxima do vídeo**    | 120 segundos                  |
-| **Duração default processada** | 60 segundos                   |
-| **Formatos aceites**           | .mp4, .mov, .avi, .mkv, .webm |
-| **Tempo de retenção do vídeo** | ~1 hora                       |
-| **Timeout de request**         | 5 minutos (recomendado)       |
+| Recurso                        | Limite                                               |
+| ------------------------------ | ---------------------------------------------------- |
+| **Tamanho máximo do ficheiro** | **100 MB**                                           |
+| **Duração máxima do vídeo**    | **30 segundos** (parâmetro `max_duration_sec`)       |
+| **Duração default processada** | 20 segundos                                          |
+| **Formatos aceites**           | .mp4, .m4v, .mov, .avi, .mkv, .webm, .3gp, .flv, .ts |
+| **Tempo de retenção do vídeo** | **~1 minuto** (configurável via `VIDEO_RETENTION_SEC`) |
+| **Timeout de processamento**   | 300 segundos (configurável via env)                  |
+| **Jobs simultâneos**           | 3 (retorna 503 se excedido)                          |
+| **Timeout recomendado cliente**| **300 segundos** mínimo                              |
 
 ---
 

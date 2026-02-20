@@ -9,10 +9,13 @@ services:
       - ./output:/tmp/barbell_tracker_output
     environment:
       - PYTHONUNBUFFERED=1
+      - PROCESSING_TIMEOUT_SEC=300
+      - WORKER_THREADS=4
+      - VIDEO_RETENTION_SEC=60
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
+      timeout: 15s
+      retries: 5
+      start_period: 15s

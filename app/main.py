@@ -71,11 +71,23 @@ app.add_middleware(
 # Config
 ALLOWED_EXTENSIONS = {".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".3gp", ".3gpp", ".ts", ".mts", ".m2ts", ".flv"}
 MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
-PROCESSING_TIMEOUT_SEC = 120  # Hard timeout for any processing job
+PROCESSING_TIMEOUT_SEC = int(os.getenv("PROCESSING_TIMEOUT_SEC", "300"))  # Hard timeout for any processing job
 
 # Thread pool for CPU-bound processing (MediaPipe, OpenCV, ffmpeg)
 # Keeps the asyncio event loop free to handle /health and other requests
-_executor = ThreadPoolExecutor(max_workers=2)
+_executor = ThreadPoolExecutor(max_workers=int(os.getenv("WORKER_THREADS", "4")))
+
+# Semaphore: max concurrent heavy processing jobs to avoid OOM / CPU starvation
+_MAX_CONCURRENT_JOBS = int(os.getenv("MAX_CONCURRENT_JOBS", "3"))
+_processing_semaphore: Optional[asyncio.Semaphore] = None
+
+
+def _get_semaphore() -> asyncio.Semaphore:
+    """Lazily create the semaphore inside the running event loop."""
+    global _processing_semaphore
+    if _processing_semaphore is None:
+        _processing_semaphore = asyncio.Semaphore(_MAX_CONCURRENT_JOBS)
+    return _processing_semaphore
 
 
 # ============================================================
@@ -223,15 +235,16 @@ async def analyze_full(
             return _final_seed_x, _final_seed_y, _detected_radius, _tracking_result, _tracking_success, _output_filename, _stats
 
         loop = asyncio.get_event_loop()
-        try:
-            (final_seed_x, final_seed_y, detected_radius,
-             tracking_result, tracking_success,
-             output_filename, stats) = await asyncio.wait_for(
-                loop.run_in_executor(_executor, _run_full_analysis),
-                timeout=PROCESSING_TIMEOUT_SEC
-            )
-        except asyncio.TimeoutError:
-            raise HTTPException(status_code=504, detail="Processamento excedeu o tempo limite. Tente com um vídeo mais curto.")
+        async with _get_semaphore():
+            try:
+                (final_seed_x, final_seed_y, detected_radius,
+                 tracking_result, tracking_success,
+                 output_filename, stats) = await asyncio.wait_for(
+                    loop.run_in_executor(_executor, _run_full_analysis),
+                    timeout=PROCESSING_TIMEOUT_SEC
+                )
+            except asyncio.TimeoutError:
+                raise HTTPException(status_code=504, detail="Processamento excedeu o tempo limite. Tente com um vídeo mais curto.")
 
         output_path = str(OUTPUT_DIR / output_filename)
         
@@ -408,13 +421,14 @@ async def analyze_body(
             return _output_filename, _stats
 
         loop = asyncio.get_event_loop()
-        try:
-            output_filename, stats = await asyncio.wait_for(
-                loop.run_in_executor(_executor, _run_body_analysis),
-                timeout=PROCESSING_TIMEOUT_SEC
-            )
-        except asyncio.TimeoutError:
-            raise HTTPException(status_code=504, detail="Processamento excedeu o tempo limite. Tente com um vídeo mais curto.")
+        async with _get_semaphore():
+            try:
+                output_filename, stats = await asyncio.wait_for(
+                    loop.run_in_executor(_executor, _run_body_analysis),
+                    timeout=PROCESSING_TIMEOUT_SEC
+                )
+            except asyncio.TimeoutError:
+                raise HTTPException(status_code=504, detail="Processamento excedeu o tempo limite. Tente com um vídeo mais curto.")
         
         # Build video URL
         video_url = f"/download/{output_filename}"

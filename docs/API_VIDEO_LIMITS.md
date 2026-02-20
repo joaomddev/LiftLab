@@ -161,7 +161,7 @@ Definir timeout HTTP de **90 s** para os endpoints de análise. Em condições n
 
 ## Ciclo de vida dos ficheiros processados
 
-Os vídeos gerados são **eliminados automaticamente após 1 hora**. A app deve:
+Os vídeos gerados são **eliminados automaticamente após ~1 minuto**. A app deve:
 - Fazer download do vídeo imediatamente após receber o `video_url`
 - Guardar localmente no dispositivo — não depender do URL para reprodução posterior
 - Não guardar o `video_url` como referência permanente

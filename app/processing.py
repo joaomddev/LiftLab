@@ -232,27 +232,33 @@ def render_output_video(
 def cleanup_old_files(output_dir: Path, max_age_hours: float = 1.0) -> int:
     """
     Clean up old output files.
-    
+
     Args:
         output_dir: Directory to clean
-        max_age_hours: Maximum age in hours
-        
+        max_age_hours: Maximum age in hours (ignored — uses VIDEO_RETENTION_SEC env var
+                       or the value passed via the seconds-based internal constant)
+
     Returns:
         Number of files deleted
     """
     import time
-    
-    deleted = 0
-    max_age_sec = max_age_hours * 3600
+    import os
+
+    # Retention in seconds — configurable via env var, default 60s (1 minute)
+    retention_sec = int(os.getenv("VIDEO_RETENTION_SEC", "60"))
     current_time = time.time()
-    
-    for file_path in output_dir.glob("tracked_*.mp4"):
-        try:
-            age = current_time - file_path.stat().st_mtime
-            if age > max_age_sec:
-                file_path.unlink()
-                deleted += 1
-        except Exception:
-            pass
-    
+
+    deleted = 0
+    # Match all generated video patterns (full_*, body_*, tracked_* for legacy)
+    patterns = ["full_*.mp4", "body_*.mp4", "tracked_*.mp4"]
+    for pattern in patterns:
+        for file_path in output_dir.glob(pattern):
+            try:
+                age = current_time - file_path.stat().st_mtime
+                if age > retention_sec:
+                    file_path.unlink()
+                    deleted += 1
+            except Exception:
+                pass
+
     return deleted
