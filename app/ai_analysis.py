@@ -9,6 +9,7 @@ and form analysis.
 import os
 import json
 import logging
+import math
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -45,8 +46,33 @@ Your job is to analyze the movement data and provide:
 5. **Specific feedback** — Actionable coaching cues based on joint angles and body positions
 6. **Safety concerns** — Flag any dangerous form issues
 
+CRITICAL — UNDERSTANDING THE COORDINATE SYSTEM AND BODY ORIENTATION:
+The data uses a 2D normalized coordinate system from video frames:
+- x: 0.0 = left edge of frame, 1.0 = right edge of frame
+- y: 0.0 = TOP of frame (ceiling), 1.0 = BOTTOM of frame (floor/ground)
+- The GROUND / FLOOR is at the BOTTOM of the frame (high y values, typically y > 0.8)
+- The CEILING is at the TOP of the frame (low y values, y ≈ 0.0)
+- Gravity pulls DOWNWARD = toward higher y values
+
+The data includes a "body_orientation" section that tells you:
+- "posture": the detected body position (standing, bent_forward, lying_face_down, lying_face_up, inverted, seated, unknown)
+- "torso_angle_from_vertical": angle of the torso relative to vertical (0° = perfectly upright, 90° = horizontal, 180° = upside down)
+- "head_above_hips": whether the head is above (lower y) or below (higher y) the hips
+- "feet_on_ground": whether the feet/ankles are near the bottom of the frame (high y values)
+- "ground_y": estimated y coordinate of the ground plane
+- "facing_direction": which way the person faces in the frame (left or right)
+
+USE THIS ORIENTATION DATA to correctly identify exercises:
+- If torso is near horizontal (70-110°) and head is at similar y to hips → person is bent forward (e.g., bent-over row, deadlift, good morning) or lying down
+- If "posture" is "bent_forward" → DO NOT confuse with upright exercises. Hands near feet with bent torso = bent-over row, RDL, deadlift, NOT a seated row
+- If "posture" is "lying_face_down" → could be push-ups, plank, etc.
+- If "posture" is "lying_face_up" → could be bench press, hip thrust, etc.
+- If feet are NOT on the ground → person may be hanging, inverted, or jumping
+- A person touching their toes is NOT doing rows — they are doing a toe touch / forward fold / RDL
+
 IMPORTANT RULES:
 - Respond ONLY with valid JSON matching the schema below
+- ALWAYS check body_orientation FIRST before identifying the exercise
 - Use the angle data to identify movement patterns (e.g., knee flexion < 90° = deep squat)
 - Consider both left and right side angles — use the side with better visibility
 - Frame rate is provided — use it to estimate tempo and time under tension
@@ -185,11 +211,239 @@ def prepare_analysis_payload(
     if all_landmarks:
         payload["landmarks_sample"] = _prepare_landmark_summary(all_landmarks, fps)
 
+    # ── Body orientation analysis (critical for exercise identification) ──
+    if all_landmarks:
+        payload["body_orientation"] = _analyze_body_orientation(all_landmarks, fps)
+
     # Add barbell tracking data if available (from /analyze/full)
     if tracking_data:
         payload["barbell"] = tracking_data
 
     return payload
+
+
+# ============================================================
+# BODY ORIENTATION ANALYSIS
+# ============================================================
+
+def _get_landmark_by_name(
+    frame_landmarks: List[Dict[str, Any]], name: str
+) -> Optional[Dict[str, Any]]:
+    """Find a landmark by name in a frame's landmark list."""
+    for lm in frame_landmarks:
+        if lm.get("name") == name:
+            return lm
+    return None
+
+
+def _analyze_single_frame_orientation(
+    frame_landmarks: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """
+    Analyze body orientation for a single frame.
+    
+    Returns dict with posture info, or None if key landmarks missing.
+    
+    Coordinate system (MediaPipe normalized):
+      - y=0.0 is TOP of frame (ceiling)
+      - y=1.0 is BOTTOM of frame (floor/ground)
+      - Gravity → higher y values
+    """
+    # Get key landmarks
+    nose = _get_landmark_by_name(frame_landmarks, "nose")
+    l_shoulder = _get_landmark_by_name(frame_landmarks, "left_shoulder")
+    r_shoulder = _get_landmark_by_name(frame_landmarks, "right_shoulder")
+    l_hip = _get_landmark_by_name(frame_landmarks, "left_hip")
+    r_hip = _get_landmark_by_name(frame_landmarks, "right_hip")
+    l_ankle = _get_landmark_by_name(frame_landmarks, "left_ankle")
+    r_ankle = _get_landmark_by_name(frame_landmarks, "right_ankle")
+    l_knee = _get_landmark_by_name(frame_landmarks, "left_knee")
+    r_knee = _get_landmark_by_name(frame_landmarks, "right_knee")
+    l_wrist = _get_landmark_by_name(frame_landmarks, "left_wrist")
+    r_wrist = _get_landmark_by_name(frame_landmarks, "right_wrist")
+    l_heel = _get_landmark_by_name(frame_landmarks, "left_heel")
+    r_heel = _get_landmark_by_name(frame_landmarks, "right_heel")
+
+    # Need at least shoulders and hips
+    if not all([l_shoulder or r_shoulder, l_hip or r_hip]):
+        return None
+
+    # Mid-points (use whichever side is visible, prefer average)
+    def _mid(a: Optional[Dict], b: Optional[Dict], key: str) -> Optional[float]:
+        va = a.get(key) if a and a.get("visibility", 0) > 0.3 else None
+        vb = b.get(key) if b and b.get("visibility", 0) > 0.3 else None
+        if va is not None and vb is not None:
+            return (va + vb) / 2
+        return va if va is not None else vb
+
+    shoulder_y = _mid(l_shoulder, r_shoulder, "y")
+    shoulder_x = _mid(l_shoulder, r_shoulder, "x")
+    hip_y = _mid(l_hip, r_hip, "y")
+    hip_x = _mid(l_hip, r_hip, "x")
+    ankle_y = _mid(l_ankle, r_ankle, "y")
+    ankle_x = _mid(l_ankle, r_ankle, "x")
+    knee_y = _mid(l_knee, r_knee, "y")
+    wrist_y = _mid(l_wrist, r_wrist, "y")
+    heel_y = _mid(l_heel, r_heel, "y")
+    nose_y = nose.get("y") if nose and nose.get("visibility", 0) > 0.3 else None
+
+    if shoulder_y is None or hip_y is None:
+        return None
+
+    # ── Torso vector analysis ──
+    # Torso goes from hips → shoulders
+    # In image coords: if shoulders have LOWER y than hips → person is upright
+    torso_dy = shoulder_y - hip_y   # negative = shoulders above hips (upright)
+    torso_dx = (shoulder_x - hip_x) if (shoulder_x is not None and hip_x is not None) else 0
+
+    # Angle from vertical (0° = perfectly upright, 90° = horizontal, 180° = inverted)
+    torso_length = math.sqrt(torso_dy**2 + torso_dx**2)
+    if torso_length > 0.01:
+        # Angle between torso vector and "up" direction (0, -1)
+        # cos(θ) = dot(torso, up) / |torso|
+        cos_angle = -torso_dy / torso_length  # negative because up = -y
+        cos_angle = max(-1.0, min(1.0, cos_angle))  # clamp
+        torso_angle = math.degrees(math.acos(cos_angle))
+    else:
+        torso_angle = 0.0
+
+    # ── Ground estimation ──
+    # Ground = maximum y among feet landmarks (closest to bottom of frame)
+    foot_ys = []
+    for lm in [l_ankle, r_ankle, l_heel, r_heel]:
+        if lm and lm.get("visibility", 0) > 0.3:
+            foot_ys.append(lm.get("y", 0))
+    ground_y = max(foot_ys) if foot_ys else None
+
+    # ── Head position ──
+    head_y = nose_y if nose_y is not None else shoulder_y - 0.05
+    head_above_hips = head_y < hip_y  # lower y = higher in frame
+
+    # ── Feet on ground ──
+    # If feet are in the bottom portion of the frame (y > 0.65), they're on the ground
+    feet_on_ground = ground_y is not None and ground_y > 0.65
+
+    # ── Facing direction ──
+    facing = "unknown"
+    if shoulder_x is not None and hip_x is not None:
+        # Check if nose is to the left or right of shoulder midpoint
+        if nose and nose.get("visibility", 0) > 0.3:
+            nose_x = nose.get("x", 0.5)
+            if nose_x < (shoulder_x - 0.02):
+                facing = "left"
+            elif nose_x > (shoulder_x + 0.02):
+                facing = "right"
+            else:
+                facing = "toward_camera"
+
+    # ── Posture classification ──
+    hands_near_feet = False
+    if wrist_y is not None and ankle_y is not None:
+        hands_near_feet = abs(wrist_y - ankle_y) < 0.08
+
+    if torso_angle < 30:
+        posture = "standing"
+    elif torso_angle < 70:
+        posture = "bent_forward"
+    elif torso_angle < 110:
+        # Torso is roughly horizontal
+        if head_above_hips and feet_on_ground:
+            posture = "bent_forward"  # deep bend
+        elif not head_above_hips and not feet_on_ground:
+            posture = "inverted"
+        elif hip_y < shoulder_y:
+            posture = "lying_face_down"  # push-up / plank position
+        else:
+            posture = "lying_face_up"   # bench press / glute bridge
+    elif torso_angle < 150:
+        posture = "inverted" if not feet_on_ground else "lying_face_down"
+    else:
+        posture = "inverted"  # upside down
+
+    # ── Wrists below knees? (important for deadlift/row distinction) ──
+    wrists_below_knees = False
+    if wrist_y is not None and knee_y is not None:
+        wrists_below_knees = wrist_y > knee_y  # higher y = lower in frame
+
+    return {
+        "posture": posture,
+        "torso_angle_from_vertical": round(torso_angle, 1),
+        "head_above_hips": head_above_hips,
+        "feet_on_ground": feet_on_ground,
+        "ground_y": round(ground_y, 3) if ground_y is not None else None,
+        "facing_direction": facing,
+        "hands_near_feet": hands_near_feet,
+        "wrists_below_knees": wrists_below_knees,
+        "head_y": round(head_y, 3) if head_y is not None else None,
+        "hip_y": round(hip_y, 3),
+        "shoulder_y": round(shoulder_y, 3),
+        "ankle_y": round(ankle_y, 3) if ankle_y is not None else None,
+    }
+
+
+def _analyze_body_orientation(
+    all_landmarks: List[List[Dict[str, Any]]],
+    fps: float,
+    sample_count: int = 10,
+) -> Dict[str, Any]:
+    """
+    Analyze body orientation across multiple frames and return a summary.
+    
+    Samples `sample_count` frames evenly across the video and aggregates
+    the orientation analysis to give the AI a clear picture of body position.
+    """
+    total = len(all_landmarks)
+    if total == 0:
+        return {"posture": "unknown", "error": "no landmark data"}
+
+    # Sample frames evenly
+    if total <= sample_count:
+        indices = list(range(total))
+    else:
+        step = total / sample_count
+        indices = [int(i * step) for i in range(sample_count)]
+
+    # Analyze each sampled frame
+    analyses = []
+    for idx in indices:
+        if idx < len(all_landmarks) and all_landmarks[idx]:
+            result = _analyze_single_frame_orientation(all_landmarks[idx])
+            if result:
+                result["frame"] = idx
+                result["time_sec"] = round(idx / fps, 2)
+                analyses.append(result)
+
+    if not analyses:
+        return {"posture": "unknown", "error": "could not analyze orientation"}
+
+    # ── Aggregate: most common posture ──
+    posture_counts: Dict[str, int] = {}
+    for a in analyses:
+        p = a["posture"]
+        posture_counts[p] = posture_counts.get(p, 0) + 1
+    dominant_posture = max(posture_counts, key=posture_counts.get)  # type: ignore
+
+    # Average metrics
+    avg_torso = sum(a["torso_angle_from_vertical"] for a in analyses) / len(analyses)
+    head_above_count = sum(1 for a in analyses if a["head_above_hips"])
+    feet_ground_count = sum(1 for a in analyses if a["feet_on_ground"])
+
+    # Ground estimation (median of all ground_y values)
+    ground_ys = [a["ground_y"] for a in analyses if a["ground_y"] is not None]
+    median_ground_y = sorted(ground_ys)[len(ground_ys) // 2] if ground_ys else None
+
+    summary = {
+        "dominant_posture": dominant_posture,
+        "posture_breakdown": posture_counts,
+        "avg_torso_angle_from_vertical": round(avg_torso, 1),
+        "head_above_hips_pct": round(100 * head_above_count / len(analyses)),
+        "feet_on_ground_pct": round(100 * feet_ground_count / len(analyses)),
+        "ground_y": median_ground_y,
+        "facing_direction": analyses[0].get("facing_direction", "unknown"),
+        "per_frame": analyses,  # detailed per-frame data for the AI
+    }
+
+    return summary
 
 
 # ============================================================
