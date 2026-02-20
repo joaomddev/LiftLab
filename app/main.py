@@ -234,7 +234,8 @@ async def analyze_full(
                     output_path=_output_path,
                     tracking_result=_tracking_result if _tracking_success else None,
                     show_angles=show_angles,
-                    max_duration_sec=max_duration_sec or 20.0
+                    max_duration_sec=max_duration_sec or 20.0,
+                    debug_seed=(seed_x, seed_y),  # DEBUG: red X at seed point
                 )
                 return _final_seed_x, _final_seed_y, _detected_radius, _tracking_result, _tracking_success, _output_filename, _stats
             finally:
