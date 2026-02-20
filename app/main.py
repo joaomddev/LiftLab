@@ -15,13 +15,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .models import (
     HealthResponse, PoseAngles, Skeleton3D, Landmark3D, SkeletonBone,
-    FullAnalysisResponse, BodyAnalysisResponse
+    FullAnalysisResponse, BodyAnalysisResponse, AIAnalysis, RepAnalysis
 )
 from .processing import OUTPUT_DIR, cleanup_old_files
 from .detection import find_circle_at_point
 from .pose import process_full_analysis_video, process_body_analysis_video
 from .tracker import BarbellTracker, TrackerType
 from .video_io import validate_video_file, downscale_if_needed, compress_if_needed
+from .ai_analysis import prepare_analysis_payload, analyze_with_ai
 
 
 # Application metadata
@@ -328,6 +329,57 @@ async def analyze_full(
         # Schedule cleanup
         background_tasks.add_task(cleanup_old_files, OUTPUT_DIR, 1.0)
         
+        # ── AI-powered movement analysis (runs async, non-blocking) ──
+        ai_result = None
+        if stats.get("all_angles") and len(stats["all_angles"]) > 5:
+            try:
+                # Prepare compact payload from angle data
+                landmark_data = []
+                for sf in stats.get("skeleton_frames", []):
+                    landmark_data.append(sf.get("landmarks", []))
+                
+                ai_payload = prepare_analysis_payload(
+                    all_angles=stats["all_angles"],
+                    all_landmarks=landmark_data,
+                    fps=stats.get("fps", 30),
+                    duration_sec=stats.get("duration_sec", 0),
+                    tracking_data=tracking_metrics if tracking_success else None,
+                )
+                raw_ai = await analyze_with_ai(ai_payload)
+                if raw_ai:
+                    # Convert reps list
+                    reps_models = []
+                    for r in raw_ai.get("reps", []):
+                        reps_models.append(RepAnalysis(
+                            rep_number=r.get("rep_number", 0),
+                            start_frame=r.get("start_frame"),
+                            end_frame=r.get("end_frame"),
+                            phase_eccentric_frames=r.get("phase_eccentric_frames"),
+                            phase_concentric_frames=r.get("phase_concentric_frames"),
+                            min_knee_angle=r.get("min_knee_angle"),
+                            min_hip_angle=r.get("min_hip_angle"),
+                            rom_degrees=r.get("rom_degrees"),
+                            form_score=r.get("form_score"),
+                            notes=r.get("notes", []),
+                        ))
+                    ai_result = AIAnalysis(
+                        exercise=raw_ai.get("exercise"),
+                        exercise_en=raw_ai.get("exercise_en"),
+                        confidence=raw_ai.get("confidence"),
+                        total_reps=raw_ai.get("total_reps"),
+                        duration_sec=raw_ai.get("duration_sec"),
+                        tempo_avg_sec=raw_ai.get("tempo_avg_sec"),
+                        overall_score=raw_ai.get("overall_score"),
+                        overall_notes=raw_ai.get("overall_notes"),
+                        reps=reps_models,
+                        strengths=raw_ai.get("strengths", []),
+                        improvements=raw_ai.get("improvements", []),
+                        safety_flags=raw_ai.get("safety_flags", []),
+                    )
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).warning("AI analysis failed (non-fatal): %s", e)
+        
         return FullAnalysisResponse(
             success=True,
             message=f"Análise completa! Tracking: {'✓' if tracking_success else '✗'}, Pose: {stats['pose_detection_rate']:.0f}%",
@@ -345,7 +397,8 @@ async def analyze_full(
             pose_detection_rate=stats["pose_detection_rate"],
             duration_sec=stats["duration_sec"],
             average_angles=avg_angles,
-            skeleton_frames=skeleton_frames_models
+            skeleton_frames=skeleton_frames_models,
+            ai_analysis=ai_result,
         )
         
     except HTTPException:
@@ -531,6 +584,54 @@ async def analyze_body(
         # Schedule cleanup
         background_tasks.add_task(cleanup_old_files, OUTPUT_DIR, 1.0)
         
+        # ── AI-powered movement analysis (runs async, non-blocking) ──
+        ai_result = None
+        if stats.get("all_angles") and len(stats["all_angles"]) > 5:
+            try:
+                landmark_data = []
+                for sf in stats.get("skeleton_frames", []):
+                    landmark_data.append(sf.get("landmarks", []))
+                
+                ai_payload = prepare_analysis_payload(
+                    all_angles=stats["all_angles"],
+                    all_landmarks=landmark_data,
+                    fps=stats.get("fps", 30),
+                    duration_sec=stats.get("duration_sec", 0),
+                )
+                raw_ai = await analyze_with_ai(ai_payload)
+                if raw_ai:
+                    reps_models = []
+                    for r in raw_ai.get("reps", []):
+                        reps_models.append(RepAnalysis(
+                            rep_number=r.get("rep_number", 0),
+                            start_frame=r.get("start_frame"),
+                            end_frame=r.get("end_frame"),
+                            phase_eccentric_frames=r.get("phase_eccentric_frames"),
+                            phase_concentric_frames=r.get("phase_concentric_frames"),
+                            min_knee_angle=r.get("min_knee_angle"),
+                            min_hip_angle=r.get("min_hip_angle"),
+                            rom_degrees=r.get("rom_degrees"),
+                            form_score=r.get("form_score"),
+                            notes=r.get("notes", []),
+                        ))
+                    ai_result = AIAnalysis(
+                        exercise=raw_ai.get("exercise"),
+                        exercise_en=raw_ai.get("exercise_en"),
+                        confidence=raw_ai.get("confidence"),
+                        total_reps=raw_ai.get("total_reps"),
+                        duration_sec=raw_ai.get("duration_sec"),
+                        tempo_avg_sec=raw_ai.get("tempo_avg_sec"),
+                        overall_score=raw_ai.get("overall_score"),
+                        overall_notes=raw_ai.get("overall_notes"),
+                        reps=reps_models,
+                        strengths=raw_ai.get("strengths", []),
+                        improvements=raw_ai.get("improvements", []),
+                        safety_flags=raw_ai.get("safety_flags", []),
+                    )
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).warning("AI analysis failed (non-fatal): %s", e)
+        
         return BodyAnalysisResponse(
             success=True,
             message=f"Análise corporal completa! Pose detectada em {stats['pose_detection_rate']:.0f}% dos frames",
@@ -540,7 +641,8 @@ async def analyze_body(
             pose_detection_rate=stats["pose_detection_rate"],
             duration_sec=stats["duration_sec"],
             average_angles=avg_angles,
-            skeleton_frames=skeleton_frames_models
+            skeleton_frames=skeleton_frames_models,
+            ai_analysis=ai_result,
         )
         
     except HTTPException:

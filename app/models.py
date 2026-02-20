@@ -201,6 +201,40 @@ class PoseVideoResponse(BaseModel):
     error: Optional[str] = Field(None, description="Error message if processing failed")
 
 
+# ============================================================
+# AI Analysis Models
+# ============================================================
+
+class RepAnalysis(BaseModel):
+    """AI analysis of a single repetition."""
+    rep_number: int = Field(..., description="Rep number (1-based)")
+    start_frame: Optional[int] = Field(None, description="Frame where rep starts")
+    end_frame: Optional[int] = Field(None, description="Frame where rep ends")
+    phase_eccentric_frames: Optional[List[int]] = Field(None, description="[start, end] frames of eccentric phase")
+    phase_concentric_frames: Optional[List[int]] = Field(None, description="[start, end] frames of concentric phase")
+    min_knee_angle: Optional[float] = Field(None, description="Minimum knee angle in degrees")
+    min_hip_angle: Optional[float] = Field(None, description="Minimum hip angle in degrees")
+    rom_degrees: Optional[float] = Field(None, description="Range of motion of primary joint in degrees")
+    form_score: Optional[float] = Field(None, ge=0, le=10, description="Form score for this rep (0-10)")
+    notes: List[str] = Field(default_factory=list, description="Specific feedback for this rep")
+
+
+class AIAnalysis(BaseModel):
+    """Complete AI-powered movement analysis."""
+    exercise: Optional[str] = Field(None, description="Detected exercise name (Portuguese)")
+    exercise_en: Optional[str] = Field(None, description="Detected exercise name (English)")
+    confidence: Optional[float] = Field(None, ge=0, le=1, description="Classification confidence")
+    total_reps: Optional[int] = Field(None, ge=0, description="Total repetitions counted")
+    duration_sec: Optional[float] = Field(None, description="Exercise duration in seconds")
+    tempo_avg_sec: Optional[float] = Field(None, description="Average seconds per rep")
+    overall_score: Optional[float] = Field(None, ge=0, le=10, description="Overall form score (0-10)")
+    overall_notes: Optional[str] = Field(None, description="General assessment")
+    reps: List[RepAnalysis] = Field(default_factory=list, description="Per-rep analysis")
+    strengths: List[str] = Field(default_factory=list, description="What the athlete does well")
+    improvements: List[str] = Field(default_factory=list, description="What to improve")
+    safety_flags: List[str] = Field(default_factory=list, description="Safety concerns")
+
+
 class FullAnalysisResponse(BaseModel):
     """Response model for full analysis endpoint (tracking + pose combined)."""
     success: bool = Field(..., description="Whether processing was successful")
@@ -227,6 +261,9 @@ class FullAnalysisResponse(BaseModel):
     # 3D skeleton data for frontend rendering (per-frame data)
     skeleton_frames: List[Skeleton3D] = Field(default_factory=list, description="3D skeleton data for each frame (for frontend 3D rendering)")
     
+    # AI-powered movement analysis (optional — requires OPENAI_API_KEY)
+    ai_analysis: Optional[AIAnalysis] = Field(None, description="AI-powered exercise analysis: exercise ID, rep count, form score, coaching feedback")
+    
     error: Optional[str] = Field(None, description="Error message if processing failed")
 
 
@@ -245,5 +282,8 @@ class BodyAnalysisResponse(BaseModel):
     
     # 3D skeleton data for frontend rendering (per-frame data)
     skeleton_frames: List[Skeleton3D] = Field(default_factory=list, description="3D skeleton data for each frame (for frontend 3D rendering)")
+    
+    # AI-powered movement analysis (optional — requires OPENAI_API_KEY)
+    ai_analysis: Optional[AIAnalysis] = Field(None, description="AI-powered exercise analysis: exercise ID, rep count, form score, coaching feedback")
     
     error: Optional[str] = Field(None, description="Error message if processing failed")

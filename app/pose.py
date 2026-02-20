@@ -866,6 +866,7 @@ def process_pose_video(
         "frames_with_pose": frames_with_pose,
         "pose_detection_rate": round(frames_with_pose / frames_processed * 100, 1) if frames_processed > 0 else 0,
         "average_angles": avg_angles,
+        "all_angles": all_angles,  # Per-frame angles for AI analysis
         "fps": fps,
         "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0
     }
@@ -1097,6 +1098,7 @@ def process_full_analysis_video(
         "average_angles": avg_angles,
         "tracking_metrics": tracking_metrics,
         "skeleton_frames": skeleton_frames,  # 3D skeleton data for each frame
+        "all_angles": all_angles,  # Per-frame angles for AI analysis
         "fps": fps,
         "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0
     }
@@ -1368,4 +1370,5 @@ def process_body_analysis_video(
         "fps": fps,
         "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0,
         "skeleton_frames": skeleton_frames,  # 3D skeleton data for each frame
+        "all_angles": all_angles,  # Per-frame angles for AI analysis
     }
