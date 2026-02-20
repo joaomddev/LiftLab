@@ -10,6 +10,7 @@ import os
 import json
 import logging
 import math
+import base64
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -36,8 +37,9 @@ def _get_system_prompt(language: str = "pt") -> str:
     lang_name = SUPPORTED_LANGUAGES.get(language, SUPPORTED_LANGUAGES["pt"])
     return f"""You are an elite strength & conditioning coach and biomechanics expert.
 You receive structured data from a video analysis system that tracks body landmarks and joint angles frame-by-frame using MediaPipe Pose.
+You may also receive KEY FRAMES (images) from the actual video — use them to visually confirm the exercise, body position, equipment, and environment.
 
-Your job is to analyze the movement data and provide:
+Your job is to analyze the movement data (and images when available) and provide:
 
 1. **Exercise identification** — What exercise is being performed
 2. **Rep counting** — How many repetitions were completed
@@ -79,6 +81,8 @@ IMPORTANT RULES:
 - Angles are in degrees: 180° = fully extended, smaller = more flexion
 - Be specific with feedback — reference actual angle values
 - If you cannot determine the exercise with confidence, say so
+- When images are provided, USE THEM as the primary source for exercise identification — they show exactly what the person is doing, what equipment they're using, and their body position relative to the ground
+- Trust the images over the numerical data when they conflict (e.g., if angles suggest one exercise but the image clearly shows another)
 - All text output (exercise name, notes, strengths, improvements, safety_flags, overall_notes) MUST be in {lang_name}
 
 JSON RESPONSE SCHEMA:
@@ -186,6 +190,92 @@ def _prepare_landmark_summary(
         summary.append(compact)
 
     return summary
+
+
+# ============================================================
+# VIDEO FRAME EXTRACTION FOR VISION
+# ============================================================
+
+def extract_key_frames(
+    video_path: str,
+    num_frames: int = 6,
+    max_dimension: int = 512,
+) -> List[str]:
+    """
+    Extract key frames from a video and return as base64-encoded JPEG strings.
+    
+    Frames are sampled evenly across the video duration.
+    Images are resized to keep tokens low while preserving enough detail
+    for exercise identification.
+    
+    Args:
+        video_path: Path to the video file.
+        num_frames: Number of frames to extract (6-8 is ideal for GPT-4o vision).
+        max_dimension: Max width or height in pixels (512 keeps tokens manageable).
+    
+    Returns:
+        List of base64-encoded JPEG strings.
+    """
+    try:
+        import cv2
+    except ImportError:
+        logger.warning("cv2 not available — cannot extract video frames for AI vision")
+        return []
+
+    if not video_path or not os.path.exists(video_path):
+        logger.warning("Video path invalid or missing for frame extraction: %s", video_path)
+        return []
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        logger.warning("Could not open video for frame extraction: %s", video_path)
+        return []
+
+    try:
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if total_frames < 1:
+            return []
+
+        # Calculate which frames to grab (evenly spaced, skip first/last 5%)
+        start = int(total_frames * 0.05)
+        end = int(total_frames * 0.95)
+        if end <= start:
+            start, end = 0, max(1, total_frames - 1)
+        
+        if num_frames >= (end - start):
+            indices = list(range(start, end + 1))
+        else:
+            step = (end - start) / (num_frames - 1)
+            indices = [int(start + i * step) for i in range(num_frames)]
+
+        frames_b64: List[str] = []
+        for idx in indices:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                continue
+
+            # Resize to keep tokens manageable
+            h, w = frame.shape[:2]
+            if max(h, w) > max_dimension:
+                scale = max_dimension / max(h, w)
+                new_w = int(w * scale)
+                new_h = int(h * scale)
+                frame = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA)
+
+            # Encode as JPEG (quality 80 for good balance of size/quality)
+            _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            b64 = base64.b64encode(buffer).decode("utf-8")
+            frames_b64.append(b64)
+
+        logger.info(
+            "Extracted %d key frames from video (%d total frames) for AI vision",
+            len(frames_b64), total_frames,
+        )
+        return frames_b64
+
+    finally:
+        cap.release()
 
 
 def prepare_analysis_payload(
@@ -455,9 +545,13 @@ async def analyze_with_ai(
     api_key: Optional[str] = None,
     model: Optional[str] = None,
     language: str = "pt",
+    video_frames: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Send movement data to OpenAI GPT and get structured analysis back.
+    
+    If video_frames are provided (base64 JPEGs), uses GPT-4o vision to
+    analyze the actual video frames alongside the numerical data.
 
     Returns parsed JSON dict, or None if the call fails / is disabled.
     """
@@ -468,14 +562,60 @@ async def analyze_with_ai(
         return None
 
     mdl = model or os.getenv("OPENAI_MODEL", "gpt-4o")
-    logger.info("AI analysis starting — model=%s, language=%s, key=sk-...%s", mdl, language, key[-4:] if len(key) > 4 else "????")
+    has_frames = bool(video_frames and len(video_frames) > 0)
+    logger.info(
+        "AI analysis starting — model=%s, language=%s, vision_frames=%d, key=sk-...%s",
+        mdl, language, len(video_frames) if video_frames else 0,
+        key[-4:] if len(key) > 4 else "????",
+    )
     system_prompt = _get_system_prompt(language)
 
-    # Build the user message with the compact data
-    user_message = (
-        "Analyze the following movement data from a gym exercise video.\n\n"
-        f"```json\n{json.dumps(payload, ensure_ascii=False)}\n```"
-    )
+    # Build the user message content
+    if has_frames:
+        # ── Vision mode: images + JSON data ──
+        content_parts: List[Dict[str, Any]] = []
+        
+        # Text intro
+        content_parts.append({
+            "type": "text",
+            "text": (
+                "I'm sending you key frames from a gym exercise video along with "
+                "structured movement data (joint angles, landmarks, body orientation).\n\n"
+                "Use BOTH the images AND the data to:\n"
+                "1. Identify the exercise (the images show exactly what the person is doing)\n"
+                "2. Analyze form using the angle data for precision\n"
+                "3. Count reps from angle patterns\n"
+                "4. Provide coaching feedback\n\n"
+                "The frames are in chronological order, evenly sampled across the video.\n\n"
+            ),
+        })
+        
+        # Add each frame as an image
+        for i, frame_b64 in enumerate(video_frames):
+            content_parts.append({
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:image/jpeg;base64,{frame_b64}",
+                    "detail": "low",  # low detail = ~85 tokens per image, keeps cost down
+                },
+            })
+        
+        # Add the structured data after images
+        content_parts.append({
+            "type": "text",
+            "text": (
+                "\n\nStructured movement data:\n\n"
+                f"```json\n{json.dumps(payload, ensure_ascii=False)}\n```"
+            ),
+        })
+        
+        user_message_content = content_parts
+    else:
+        # ── Text-only mode (no video frames) ──
+        user_message_content = (
+            "Analyze the following movement data from a gym exercise video.\n\n"
+            f"```json\n{json.dumps(payload, ensure_ascii=False)}\n```"
+        )
 
     try:
         from openai import AsyncOpenAI
@@ -486,7 +626,7 @@ async def analyze_with_ai(
             model=mdl,
             messages=[
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_message},
+                {"role": "user", "content": user_message_content},
             ],
             response_format={"type": "json_object"},
             temperature=0.3,  # Low temp for consistent, factual analysis

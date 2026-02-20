@@ -25,7 +25,7 @@ from .detection import find_circle_at_point
 from .pose import process_full_analysis_video, process_body_analysis_video
 from .tracker import BarbellTracker, TrackerType
 from .video_io import validate_video_file, downscale_if_needed, compress_if_needed
-from .ai_analysis import prepare_analysis_payload, analyze_with_ai
+from .ai_analysis import prepare_analysis_payload, analyze_with_ai, extract_key_frames
 
 
 # Application metadata
@@ -352,8 +352,15 @@ async def analyze_full(
                     duration_sec=stats.get("duration_sec", 0),
                     tracking_data=tracking_metrics if tracking_success else None,
                 )
-                raw_ai = await analyze_with_ai(ai_payload, language=language)
-                logger.info("AI raw result: %s", "received" if raw_ai else "None")
+                
+                # Extract key frames from video for GPT-4o vision
+                video_for_frames = temp_video_path or _video_to_process
+                vision_frames = await asyncio.get_event_loop().run_in_executor(
+                    _executor, lambda: extract_key_frames(video_for_frames, num_frames=6, max_dimension=512)
+                )
+                
+                raw_ai = await analyze_with_ai(ai_payload, language=language, video_frames=vision_frames)
+                logger.info("AI raw result: %s (vision_frames=%d)", "received" if raw_ai else "None", len(vision_frames))
                 if raw_ai:
                     # Convert reps list
                     reps_models = []
@@ -609,8 +616,15 @@ async def analyze_body(
                     fps=stats.get("fps", 30),
                     duration_sec=stats.get("duration_sec", 0),
                 )
-                raw_ai = await analyze_with_ai(ai_payload, language=language)
-                logger.info("AI raw result (body): %s", "received" if raw_ai else "None")
+                
+                # Extract key frames from video for GPT-4o vision
+                video_for_frames = temp_video_path or _video_to_process
+                vision_frames = await asyncio.get_event_loop().run_in_executor(
+                    _executor, lambda: extract_key_frames(video_for_frames, num_frames=6, max_dimension=512)
+                )
+                
+                raw_ai = await analyze_with_ai(ai_payload, language=language, video_frames=vision_frames)
+                logger.info("AI raw result (body): %s (vision_frames=%d)", "received" if raw_ai else "None", len(vision_frames))
                 if raw_ai:
                     reps_models = []
                     for r in raw_ai.get("reps", []):
