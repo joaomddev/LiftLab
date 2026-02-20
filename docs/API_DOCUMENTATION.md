@@ -15,7 +15,8 @@
    - [POST /analyze/body](#post-analyzebody)
    - [GET /download/{filename}](#get-downloadfilename)
    - [POST /debug/detect](#post-debugdetect) *(ver [documentação detalhada](DEBUG_DETECT_ENDPOINT.md))*
-3. [Exemplos de Integração](#exemplos-de-integração)
+3. [AI Analysis](#ai-analysis) *(ver [documentação detalhada](AI_ANALYSIS.md))*
+4. [Exemplos de Integração](#exemplos-de-integração)
    - [Swift (iOS)](#swift-ios)
    - [Kotlin (Android)](#kotlin-android)
    - [TypeScript/JavaScript](#typescriptjavascript)
@@ -85,6 +86,8 @@ GET /health
 | `show_angles`      | bool  | Não         | Mostrar ângulos no vídeo (default: true)           |
 | `max_duration_sec` | float | Não         | Duração máxima em segundos (default: 20, max: 30) |
 | `auto_detect`      | bool  | Não         | Auto-detectar centro do disco (default: true)     |
+| `enable_ai`        | bool  | Não         | 🆕 Activar análise AI (default: **false**). Ver [AI_ANALYSIS.md](AI_ANALYSIS.md) |
+| `language`         | string| Não         | 🆕 Língua da resposta AI (default: `"pt"`). Opções: `pt`, `en`, `es`, `fr`, `de`, `it` |
 
 #### Resposta de Sucesso (200 OK)
 
@@ -117,9 +120,12 @@ GET /health
     "left_ankle": 88.5,
     "right_ankle": 87.2,
     "torso_inclination": 12.5
-  }
+  },
+  "ai_analysis": null
 }
 ```
+
+> 🆕 O campo `ai_analysis` vem `null` quando `enable_ai=false` (default). Quando `enable_ai=true`, contém a análise AI completa. Ver [AI_ANALYSIS.md](AI_ANALYSIS.md) para a estrutura detalhada.
 
 #### Ideal Para
 
@@ -143,6 +149,8 @@ GET /health
 | `show_angles`         | bool  | Não         | Mostrar ângulos no vídeo (default: true)                 |
 | `max_duration_sec`    | float | Não         | Duração máxima em segundos (default: 20, max: 30)        |
 | `include_skeleton_3d` | bool  | Não         | Incluir dados 3D por frame (default: false)              |
+| `enable_ai`           | bool  | Não         | 🆕 Activar análise AI (default: **false**). Ver [AI_ANALYSIS.md](AI_ANALYSIS.md) |
+| `language`            | string| Não         | 🆕 Língua da resposta AI (default: `"pt"`). Opções: `pt`, `en`, `es`, `fr`, `de`, `it` |
 
 > ⚡ **Mais simples!** Não precisa selecionar ponto - basta enviar o vídeo.
 
@@ -190,9 +198,12 @@ GET /health
         }
       ]
     }
-  ]
+  ],
+  "ai_analysis": null
 }
 ```
+
+> 🆕 O campo `ai_analysis` vem `null` quando `enable_ai=false` (default). Quando `enable_ai=true`, contém a análise AI completa. Ver [AI_ANALYSIS.md](AI_ANALYSIS.md) para a estrutura detalhada.
 
 #### Dados 3D para Renderização
 
