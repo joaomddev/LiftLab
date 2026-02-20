@@ -473,3 +473,70 @@ def downscale_if_needed(input_path: str, max_dimension: int = 1080) -> str:
         return input_path
 
     return out_path
+
+
+def compress_if_needed(input_path: str, max_size_bytes: int = 100 * 1024 * 1024) -> str:
+    """
+    Re-encode the video with a higher CRF (lower quality / smaller file) if it
+    exceeds *max_size_bytes*, so the upload size limit is never hit.
+
+    The compressed file is written to a new temp path.  The caller is
+    responsible for deleting it when done (just like ``downscale_if_needed``).
+
+    Args:
+        input_path:     Path to the uploaded video file.
+        max_size_bytes: Byte threshold above which compression is triggered
+                        (default 100 MB, matches MAX_FILE_SIZE in main.py).
+
+    Returns:
+        - *input_path* unchanged if the file is already small enough.
+        - Path to a new temp .mp4 file otherwise (caller must delete).
+    """
+    try:
+        file_size = os.path.getsize(input_path)
+    except OSError:
+        return input_path  # can't stat — fall through
+
+    if file_size <= max_size_bytes:
+        return input_path  # already small enough
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is None:
+        return input_path  # no ffmpeg — fall through
+
+    fd, out_path = tempfile.mkstemp(suffix=".mp4")
+    os.close(fd)
+
+    # CRF 28 gives a good size reduction while keeping reasonable quality.
+    # scale filter: keep within 1080p on the longest side (same as downscale_if_needed).
+    max_dimension = int(os.getenv("MAX_VIDEO_DIMENSION", "1080"))
+    scale_filter = (
+        f"scale='if(gt(iw,ih),min(iw,{max_dimension}),-2):"
+        f"if(gt(iw,ih),-2,min(ih,{max_dimension}))'"
+    )
+
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-i", input_path,
+        "-vf", scale_filter,
+        "-c:v", "libx264",
+        "-profile:v", "baseline",
+        "-level", "3.1",
+        "-pix_fmt", "yuv420p",
+        "-preset", "fast",
+        "-crf", "28",          # higher CRF = smaller file
+        "-an",                 # drop audio (not needed for analysis)
+        "-movflags", "+faststart",
+        out_path,
+    ]
+
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+    if result.returncode != 0:
+        try:
+            os.unlink(out_path)
+        except Exception:
+            pass
+        return input_path  # compression failed — return original (will hit size check)
+
+    return out_path

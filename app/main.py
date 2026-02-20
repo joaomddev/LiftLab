@@ -21,7 +21,7 @@ from .processing import OUTPUT_DIR, cleanup_old_files
 from .detection import find_circle_at_point
 from .pose import process_full_analysis_video, process_body_analysis_video
 from .tracker import BarbellTracker, TrackerType
-from .video_io import validate_video_file, downscale_if_needed
+from .video_io import validate_video_file, downscale_if_needed, compress_if_needed
 
 
 # Application metadata
@@ -70,7 +70,7 @@ app.add_middleware(
 
 # Config
 ALLOWED_EXTENSIONS = {".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".3gp", ".3gpp", ".ts", ".mts", ".m2ts", ".flv"}
-MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
+MAX_FILE_SIZE = 500 * 1024 * 1024  # 500 MB upload limit — oversized files are compressed before processing
 PROCESSING_TIMEOUT_SEC = int(os.getenv("PROCESSING_TIMEOUT_SEC", "300"))  # Hard timeout for any processing job
 
 # Thread pool for CPU-bound processing (MediaPipe, OpenCV, ffmpeg)
@@ -161,17 +161,18 @@ async def analyze_full(
             )
     
     temp_video_path = None
+    compressed_path = None
     try:
         # Read video content
         content = await video.read()
-        
-        # Check file size
+
+        # Hard upper limit — above this even compression would be pointless
         if len(content) > MAX_FILE_SIZE:
             raise HTTPException(
                 status_code=400,
-                detail=f"Ficheiro muito grande. Máximo: {MAX_FILE_SIZE // (1024*1024)} MB"
+                detail=f"Ficheiro demasiado grande. Máximo aceite: {MAX_FILE_SIZE // (1024*1024)} MB"
             )
-        
+
         # Save to temp file
         suffix = Path(video.filename).suffix if video.filename else ".mp4"
         fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
@@ -179,21 +180,29 @@ async def analyze_full(
             os.write(fd, content)
         finally:
             os.close(fd)
-        
+
+        # If the file is large, compress it first so processing doesn't OOM
+        # compress_if_needed returns a new temp path (or the same if already small)
+        _PROCESS_SIZE_LIMIT = 100 * 1024 * 1024  # 100 MB threshold for compression
+        compressed_path = await asyncio.get_event_loop().run_in_executor(
+            _executor, lambda: compress_if_needed(temp_video_path, _PROCESS_SIZE_LIMIT)
+        )
+        _video_to_process = compressed_path if compressed_path != temp_video_path else temp_video_path
+
         # Validate video
         is_valid, message, video_info = validate_video_file(
-            temp_video_path,
+            _video_to_process,
             max_duration_sec=max_duration_sec or 20.0
         )
-        
+
         if not is_valid or video_info is None:
             raise HTTPException(status_code=400, detail=f"Vídeo inválido: {message}")
-        
+
         # ── Run all CPU-bound work in a thread so the event loop stays free ──
         def _run_full_analysis():
             # Downscale to 1080p before any OpenCV/MediaPipe work to prevent OOM
-            _input_path = downscale_if_needed(temp_video_path)
-            _scaled = _input_path != temp_video_path  # True if a new temp file was created
+            _input_path = downscale_if_needed(_video_to_process)
+            _scaled = _input_path != _video_to_process  # True if a new temp file was created
             try:
                 # Convert seed percentages (0–100) to absolute pixel coordinates
                 # using the actual dimensions of the (possibly downscaled) video
@@ -353,6 +362,12 @@ async def analyze_full(
                 os.unlink(temp_video_path)
             except Exception:
                 pass
+        # Clean up compressed temp file if it was created
+        if compressed_path and compressed_path != temp_video_path and os.path.exists(compressed_path):
+            try:
+                os.unlink(compressed_path)
+            except Exception:
+                pass
 
 
 # ============================================================
@@ -401,17 +416,18 @@ async def analyze_body(
             )
     
     temp_video_path = None
+    compressed_path = None
     try:
         # Read video content
         content = await video.read()
-        
-        # Check file size
+
+        # Hard upper limit — above this even compression would be pointless
         if len(content) > MAX_FILE_SIZE:
             raise HTTPException(
                 status_code=400,
-                detail=f"Ficheiro muito grande. Máximo: {MAX_FILE_SIZE // (1024*1024)} MB"
+                detail=f"Ficheiro demasiado grande. Máximo aceite: {MAX_FILE_SIZE // (1024*1024)} MB"
             )
-        
+
         # Save to temp file
         suffix = Path(video.filename).suffix if video.filename else ".mp4"
         fd, temp_video_path = tempfile.mkstemp(suffix=suffix)
@@ -419,21 +435,28 @@ async def analyze_body(
             os.write(fd, content)
         finally:
             os.close(fd)
-        
+
+        # If the file is large, compress it first so processing doesn't OOM
+        _PROCESS_SIZE_LIMIT = 100 * 1024 * 1024  # 100 MB threshold for compression
+        compressed_path = await asyncio.get_event_loop().run_in_executor(
+            _executor, lambda: compress_if_needed(temp_video_path, _PROCESS_SIZE_LIMIT)
+        )
+        _video_to_process = compressed_path if compressed_path != temp_video_path else temp_video_path
+
         # Validate video
         is_valid, message, video_info = validate_video_file(
-            temp_video_path,
+            _video_to_process,
             max_duration_sec=max_duration_sec or 20.0
         )
-        
+
         if not is_valid or video_info is None:
             raise HTTPException(status_code=400, detail=f"Vídeo inválido: {message}")
-        
+
         # ── Run CPU-bound processing in a thread so the event loop stays free ──
         def _run_body_analysis():
             # Downscale to 1080p before any OpenCV/MediaPipe work to prevent OOM
-            _input_path = downscale_if_needed(temp_video_path)
-            _scaled = _input_path != temp_video_path
+            _input_path = downscale_if_needed(_video_to_process)
+            _scaled = _input_path != _video_to_process
             try:
                 _output_filename = f"body_{uuid.uuid4().hex[:8]}.mp4"
                 _output_path = str(OUTPUT_DIR / _output_filename)
@@ -533,6 +556,12 @@ async def analyze_body(
         if temp_video_path and os.path.exists(temp_video_path):
             try:
                 os.unlink(temp_video_path)
+            except Exception:
+                pass
+        # Clean up compressed temp file if it was created
+        if compressed_path and compressed_path != temp_video_path and os.path.exists(compressed_path):
+            try:
+                os.unlink(compressed_path)
             except Exception:
                 pass
 
