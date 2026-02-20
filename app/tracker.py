@@ -422,17 +422,26 @@ class BarbellTracker:
                         frame, (x, y, bw, bh), (center_x, center_y)
                     )
                     
-                    # Use refined position if confidence is good
-                    if ref_conf > 0.7:
+                    # Only use refined position if confidence is high AND
+                    # the refined position is close to the tracker bbox center.
+                    # This prevents Hough from "hijacking" the path with a
+                    # false-positive circle elsewhere in the ROI.
+                    ref_dist = math.sqrt((refined_x - center_x)**2 + (refined_y - center_y)**2)
+                    max_ref_shift = max(bw, bh) * 0.25  # at most 25 % of bbox
+                    if ref_conf > 0.7 and ref_dist <= max_ref_shift:
                         center_x, center_y = refined_x, refined_y
                         confidence = max(confidence, ref_conf)
                 
                 # Validate position is reasonable (not too far from last known)
                 dist = math.sqrt((center_x - last_known_pos[0])**2 + (center_y - last_known_pos[1])**2)
-                max_reasonable_dist = max(bw, bh) * 2  # Should not jump more than 2x bbox size
-                
+                max_reasonable_dist = max(bw, bh) * 0.8  # should not jump more than 80% of bbox per frame
+
                 if dist > max_reasonable_dist:
-                    confidence *= 0.5
+                    # Jump is too large — the tracker probably drifted.
+                    # Keep last known position and lower confidence so the
+                    # smoothing pass can iron it out.
+                    center_x, center_y = last_known_pos
+                    confidence = 0.2
                 
                 if confidence >= self.confidence_threshold:
                     last_known_pos = (center_x, center_y)
@@ -529,17 +538,30 @@ class BarbellTracker:
             if not frames_to_process:
                 return result
             
-            # Initialize tracker on the frame just before seed
+            # Initialize tracker on the first frame (seed_frame - 1) using the
+            # seed point.  We record this frame's position directly from the
+            # tracker init (bbox center) and only call tracker.update() starting
+            # from the *second* frame in the list to avoid updating on the same
+            # frame we initialised on (which gives unreliable results).
             first_frame_idx, first_frame = frames_to_process[0]
             
-            # Get initial position from seed
             bbox = get_initial_bbox(first_frame, seed_x, seed_y, self.roi_size)
             tracker = create_tracker(self.tracker_type)
             tracker.init(first_frame, bbox)
-            
-            last_known_pos = (seed_x, seed_y)
-            
-            for frame_idx, frame in frames_to_process:
+
+            # Record the first backward frame at the seed position
+            last_known_pos = (float(seed_x), float(seed_y))
+            result.points.append(TrackingPoint(
+                frame_idx=first_frame_idx,
+                timestamp_ms=frame_to_ms(first_frame_idx, video_info.fps),
+                x=last_known_pos[0],
+                y=last_known_pos[1],
+                confidence=0.9,
+                bbox=bbox
+            ))
+
+            # Track from the second frame onward (already in reverse order)
+            for frame_idx, frame in frames_to_process[1:]:
                 success, new_bbox = tracker.update(frame)
                 
                 if success:
@@ -552,11 +574,21 @@ class BarbellTracker:
                         refined_x, refined_y, ref_conf = refine_center_hough_circles(
                             frame, (x, y, bw, bh), (center_x, center_y)
                         )
-                        if ref_conf > 0.7:
+                        ref_dist = math.sqrt((refined_x - center_x)**2 + (refined_y - center_y)**2)
+                        max_ref_shift = max(bw, bh) * 0.25
+                        if ref_conf > 0.7 and ref_dist <= max_ref_shift:
                             center_x, center_y = refined_x, refined_y
                             confidence = max(confidence, ref_conf)
-                    
-                    last_known_pos = (center_x, center_y)
+
+                    # Jump guard — same as track_forward
+                    dist = math.sqrt((center_x - last_known_pos[0])**2 + (center_y - last_known_pos[1])**2)
+                    max_reasonable_dist = max(bw, bh) * 0.8
+                    if dist > max_reasonable_dist:
+                        center_x, center_y = last_known_pos
+                        confidence = 0.2
+
+                    if confidence >= self.confidence_threshold:
+                        last_known_pos = (center_x, center_y)
                     
                     result.points.append(TrackingPoint(
                         frame_idx=frame_idx,
