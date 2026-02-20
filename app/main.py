@@ -68,7 +68,7 @@ app.add_middleware(
 
 # Config
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
-MAX_FILE_SIZE = 500 * 1024 * 1024  # 500 MB
+MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
 
 
 # ============================================================
@@ -101,7 +101,7 @@ async def analyze_full(
     seed_y: int = Form(..., ge=0, description="Coordenada Y onde clicaste no peso"),
     seed_frame: Optional[int] = Form(0, ge=0, description="Frame onde selecionaste o ponto"),
     show_angles: bool = Form(True, description="Mostrar ângulos no vídeo"),
-    max_duration_sec: Optional[float] = Form(60.0, gt=0, le=120, description="Duração máxima (segundos)"),
+    max_duration_sec: Optional[float] = Form(20.0, gt=0, le=30, description="Duração máxima (segundos, max 30)"),
     auto_detect: bool = Form(True, description="Auto-detectar centro do disco")
 ):
     """
@@ -163,7 +163,7 @@ async def analyze_full(
         # Validate video
         is_valid, message, video_info = validate_video_file(
             temp_video_path,
-            max_duration_sec=max_duration_sec or 60.0
+            max_duration_sec=max_duration_sec or 20.0
         )
         
         if not is_valid or video_info is None:
@@ -221,7 +221,7 @@ async def analyze_full(
             output_path=output_path,
             tracking_result=tracking_result if tracking_success else None,
             show_angles=show_angles,
-            max_duration_sec=max_duration_sec or 60.0
+            max_duration_sec=max_duration_sec or 20.0
         )
         
         # Build video URL
@@ -319,7 +319,7 @@ async def analyze_body(
     background_tasks: BackgroundTasks,
     video: UploadFile = File(..., description="Vídeo (qualquer ângulo)"),
     show_angles: bool = Form(True, description="Mostrar ângulos no vídeo"),
-    max_duration_sec: Optional[float] = Form(60.0, gt=0, le=120, description="Duração máxima (segundos)"),
+    max_duration_sec: Optional[float] = Form(20.0, gt=0, le=30, description="Duração máxima (segundos, max 30)"),
     include_skeleton_3d: bool = Form(False, description="Incluir dados 3D do esqueleto (aumenta tamanho da resposta)")
 ):
     """
@@ -378,7 +378,7 @@ async def analyze_body(
         # Validate video
         is_valid, message, video_info = validate_video_file(
             temp_video_path,
-            max_duration_sec=max_duration_sec or 60.0
+            max_duration_sec=max_duration_sec or 20.0
         )
         
         if not is_valid or video_info is None:
@@ -393,7 +393,7 @@ async def analyze_body(
             input_path=temp_video_path,
             output_path=output_path,
             show_angles=show_angles,
-            max_duration_sec=max_duration_sec or 60.0
+            max_duration_sec=max_duration_sec or 20.0
         )
         
         # Build video URL
