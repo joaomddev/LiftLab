@@ -122,7 +122,9 @@ async def analyze_full(
     seed_frame: Optional[int] = Form(0, ge=0, description="Frame onde selecionaste o ponto"),
     show_angles: bool = Form(True, description="Mostrar ângulos no vídeo"),
     max_duration_sec: Optional[float] = Form(20.0, gt=0, le=30, description="Duração máxima (segundos, max 30)"),
-    auto_detect: bool = Form(True, description="Auto-detectar centro do disco")
+    auto_detect: bool = Form(True, description="Auto-detectar centro do disco"),
+    enable_ai: bool = Form(False, description="Activar análise AI do exercício (requer OPENAI_API_KEY)"),
+    language: str = Form("pt", description="Língua da resposta AI: pt, en, es, fr, de, it"),
 ):
     """
     🔥 **ANÁLISE COMPLETA** - Barbell Tracking + Pose de Perfil
@@ -331,7 +333,7 @@ async def analyze_full(
         
         # ── AI-powered movement analysis (runs async, non-blocking) ──
         ai_result = None
-        if stats.get("all_angles") and len(stats["all_angles"]) > 5:
+        if enable_ai and stats.get("all_angles") and len(stats["all_angles"]) > 5:
             try:
                 # Prepare compact payload from angle data
                 landmark_data = []
@@ -345,7 +347,7 @@ async def analyze_full(
                     duration_sec=stats.get("duration_sec", 0),
                     tracking_data=tracking_metrics if tracking_success else None,
                 )
-                raw_ai = await analyze_with_ai(ai_payload)
+                raw_ai = await analyze_with_ai(ai_payload, language=language)
                 if raw_ai:
                     # Convert reps list
                     reps_models = []
@@ -432,7 +434,9 @@ async def analyze_body(
     video: UploadFile = File(..., description="Vídeo (qualquer ângulo)"),
     show_angles: bool = Form(True, description="Mostrar ângulos no vídeo"),
     max_duration_sec: Optional[float] = Form(20.0, gt=0, le=30, description="Duração máxima (segundos, max 30)"),
-    include_skeleton_3d: bool = Form(False, description="Incluir dados 3D do esqueleto (aumenta tamanho da resposta)")
+    include_skeleton_3d: bool = Form(False, description="Incluir dados 3D do esqueleto (aumenta tamanho da resposta)"),
+    enable_ai: bool = Form(False, description="Activar análise AI do exercício (requer OPENAI_API_KEY)"),
+    language: str = Form("pt", description="Língua da resposta AI: pt, en, es, fr, de, it"),
 ):
     """
     🦴 **ANÁLISE CORPORAL** - Pose Estimation Completa
@@ -586,7 +590,7 @@ async def analyze_body(
         
         # ── AI-powered movement analysis (runs async, non-blocking) ──
         ai_result = None
-        if stats.get("all_angles") and len(stats["all_angles"]) > 5:
+        if enable_ai and stats.get("all_angles") and len(stats["all_angles"]) > 5:
             try:
                 landmark_data = []
                 for sf in stats.get("skeleton_frames", []):
@@ -598,7 +602,7 @@ async def analyze_body(
                     fps=stats.get("fps", 30),
                     duration_sec=stats.get("duration_sec", 0),
                 )
-                raw_ai = await analyze_with_ai(ai_payload)
+                raw_ai = await analyze_with_ai(ai_payload, language=language)
                 if raw_ai:
                     reps_models = []
                     for r in raw_ai.get("reps", []):

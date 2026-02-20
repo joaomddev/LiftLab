@@ -20,8 +20,20 @@ logger = logging.getLogger(__name__)
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")  # Fast + cheap, upgrade to gpt-4o for best quality
 
-# System prompt — the "coach brain"
-SYSTEM_PROMPT = """You are an elite strength & conditioning coach and biomechanics expert.
+# ── Language mappings ──
+SUPPORTED_LANGUAGES = {
+    "pt": "Portuguese (Portugal)",
+    "en": "English",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "it": "Italian",
+}
+
+def _get_system_prompt(language: str = "pt") -> str:
+    """Build the system prompt with the requested output language."""
+    lang_name = SUPPORTED_LANGUAGES.get(language, SUPPORTED_LANGUAGES["pt"])
+    return f"""You are an elite strength & conditioning coach and biomechanics expert.
 You receive structured data from a video analysis system that tracks body landmarks and joint angles frame-by-frame using MediaPipe Pose.
 
 Your job is to analyze the movement data and provide:
@@ -41,20 +53,20 @@ IMPORTANT RULES:
 - Angles are in degrees: 180° = fully extended, smaller = more flexion
 - Be specific with feedback — reference actual angle values
 - If you cannot determine the exercise with confidence, say so
-- All text output must be in Portuguese (Portugal)
+- All text output (exercise name, notes, strengths, improvements, safety_flags, overall_notes) MUST be in {lang_name}
 
 JSON RESPONSE SCHEMA:
-{
-  "exercise": "string — exercise name in Portuguese",
-  "exercise_en": "string — exercise name in English",
+{{
+  "exercise": "string — exercise name in {lang_name}",
+  "exercise_en": "string — exercise name in English (always English here)",
   "confidence": 0.0-1.0,
   "total_reps": integer,
   "duration_sec": float,
   "tempo_avg_sec": float (average seconds per rep),
   "overall_score": 1-10,
-  "overall_notes": "string — general assessment in Portuguese",
+  "overall_notes": "string — general assessment in {lang_name}",
   "reps": [
-    {
+    {{
       "rep_number": integer,
       "start_frame": integer,
       "end_frame": integer,
@@ -64,13 +76,13 @@ JSON RESPONSE SCHEMA:
       "min_hip_angle": float or null,
       "rom_degrees": float (range of motion of primary joint),
       "form_score": 1-10,
-      "notes": ["string — specific feedback in Portuguese"]
-    }
+      "notes": ["string — specific feedback in {lang_name}"]
+    }}
   ],
-  "strengths": ["string — what the athlete does well, in Portuguese"],
-  "improvements": ["string — what to improve, in Portuguese"],
-  "safety_flags": ["string — any safety concerns, in Portuguese"]
-}"""
+  "strengths": ["string — what the athlete does well, in {lang_name}"],
+  "improvements": ["string — what to improve, in {lang_name}"],
+  "safety_flags": ["string — any safety concerns, in {lang_name}"]
+}}"""
 
 
 # ============================================================
@@ -188,6 +200,7 @@ async def analyze_with_ai(
     payload: Dict[str, Any],
     api_key: Optional[str] = None,
     model: Optional[str] = None,
+    language: str = "pt",
 ) -> Optional[Dict[str, Any]]:
     """
     Send movement data to OpenAI GPT and get structured analysis back.
@@ -200,6 +213,7 @@ async def analyze_with_ai(
         return None
 
     mdl = model or OPENAI_MODEL
+    system_prompt = _get_system_prompt(language)
 
     # Build the user message with the compact data
     user_message = (
@@ -215,7 +229,7 @@ async def analyze_with_ai(
         response = await client.chat.completions.create(
             model=mdl,
             messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_message},
             ],
             response_format={"type": "json_object"},
