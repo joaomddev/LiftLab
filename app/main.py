@@ -1,6 +1,7 @@
 """Athlifyr Video Analysis API - Simplified endpoints."""
 
 import asyncio
+import logging
 import os
 import uuid
 import tempfile
@@ -12,6 +13,8 @@ import cv2
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+
+logger = logging.getLogger(__name__)
 
 from .models import (
     HealthResponse, PoseAngles, Skeleton3D, Landmark3D, SkeletonBone,
@@ -333,7 +336,9 @@ async def analyze_full(
         
         # ── AI-powered movement analysis (runs async, non-blocking) ──
         ai_result = None
-        if enable_ai and stats.get("all_angles") and len(stats["all_angles"]) > 5:
+        angles_count = len(stats.get("all_angles", []))
+        logger.info("AI check: enable_ai=%s, all_angles_count=%d, language=%s", enable_ai, angles_count, language)
+        if enable_ai and stats.get("all_angles") and angles_count > 5:
             try:
                 # Prepare compact payload from angle data
                 landmark_data = []
@@ -348,6 +353,7 @@ async def analyze_full(
                     tracking_data=tracking_metrics if tracking_success else None,
                 )
                 raw_ai = await analyze_with_ai(ai_payload, language=language)
+                logger.info("AI raw result: %s", "received" if raw_ai else "None")
                 if raw_ai:
                     # Convert reps list
                     reps_models = []
@@ -379,8 +385,7 @@ async def analyze_full(
                         safety_flags=raw_ai.get("safety_flags", []),
                     )
             except Exception as e:
-                import logging
-                logging.getLogger(__name__).warning("AI analysis failed (non-fatal): %s", e)
+                logger.warning("AI analysis failed (non-fatal): %s", e)
         
         return FullAnalysisResponse(
             success=True,
@@ -590,7 +595,9 @@ async def analyze_body(
         
         # ── AI-powered movement analysis (runs async, non-blocking) ──
         ai_result = None
-        if enable_ai and stats.get("all_angles") and len(stats["all_angles"]) > 5:
+        angles_count = len(stats.get("all_angles", []))
+        logger.info("AI check (body): enable_ai=%s, all_angles_count=%d, language=%s", enable_ai, angles_count, language)
+        if enable_ai and stats.get("all_angles") and angles_count > 5:
             try:
                 landmark_data = []
                 for sf in stats.get("skeleton_frames", []):
@@ -603,6 +610,7 @@ async def analyze_body(
                     duration_sec=stats.get("duration_sec", 0),
                 )
                 raw_ai = await analyze_with_ai(ai_payload, language=language)
+                logger.info("AI raw result (body): %s", "received" if raw_ai else "None")
                 if raw_ai:
                     reps_models = []
                     for r in raw_ai.get("reps", []):
@@ -633,8 +641,7 @@ async def analyze_body(
                         safety_flags=raw_ai.get("safety_flags", []),
                     )
             except Exception as e:
-                import logging
-                logging.getLogger(__name__).warning("AI analysis failed (non-fatal): %s", e)
+                logger.warning("AI analysis failed (body, non-fatal): %s", e)
         
         return BodyAnalysisResponse(
             success=True,
@@ -798,6 +805,94 @@ async def cleanup_videos():
     """Clean up old processed videos (internal)."""
     deleted = cleanup_old_files(OUTPUT_DIR, 1.0)
     return {"deleted": deleted}
+
+
+# ============================================================
+# DEBUG - AI Analysis Status
+# ============================================================
+
+@app.get("/debug/ai", tags=["Debug"])
+async def debug_ai(
+    language: str = "pt",
+):
+    """
+    🧠 **DEBUG AI** — Verifica se a análise AI está configurada correctamente.
+    
+    Testa:
+    - Se OPENAI_API_KEY está definida
+    - Se o pacote openai está instalado
+    - Se a chamada à API funciona
+    - Faz um mini-pedido de teste ao modelo
+    
+    **Não precisa de vídeo** — apenas testa a conexão.
+    """
+    import time
+    checks = {
+        "openai_api_key_set": False,
+        "openai_api_key_preview": None,
+        "openai_model": None,
+        "openai_package_installed": False,
+        "openai_package_version": None,
+        "api_call_success": False,
+        "api_call_error": None,
+        "api_call_latency_ms": None,
+        "test_response": None,
+        "language_requested": language,
+        "supported_languages": ["pt", "en", "es", "fr", "de", "it"],
+    }
+
+    # 1. Check API key
+    api_key = os.getenv("OPENAI_API_KEY", "")
+    if api_key:
+        checks["openai_api_key_set"] = True
+        checks["openai_api_key_preview"] = f"sk-...{api_key[-4:]}" if len(api_key) > 8 else "too_short"
+    else:
+        checks["api_call_error"] = "OPENAI_API_KEY env var is not set or empty"
+        return JSONResponse(content=checks)
+
+    # 2. Check model
+    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    checks["openai_model"] = model
+
+    # 3. Check openai package
+    try:
+        import openai
+        checks["openai_package_installed"] = True
+        checks["openai_package_version"] = openai.__version__
+    except ImportError:
+        checks["api_call_error"] = "openai package not installed"
+        return JSONResponse(content=checks)
+
+    # 4. Test API call
+    try:
+        from openai import AsyncOpenAI
+        client = AsyncOpenAI(api_key=api_key)
+
+        start = time.monotonic()
+        response = await client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": "You are a helpful assistant. Reply in one short sentence."},
+                {"role": "user", "content": f"Say 'AI analysis is working!' in {language} language."},
+            ],
+            max_tokens=50,
+            temperature=0.5,
+        )
+        elapsed = (time.monotonic() - start) * 1000
+
+        checks["api_call_success"] = True
+        checks["api_call_latency_ms"] = round(elapsed, 1)
+        checks["test_response"] = response.choices[0].message.content
+        checks["tokens_used"] = {
+            "prompt": response.usage.prompt_tokens if response.usage else None,
+            "completion": response.usage.completion_tokens if response.usage else None,
+            "total": response.usage.total_tokens if response.usage else None,
+        }
+
+    except Exception as e:
+        checks["api_call_error"] = f"{type(e).__name__}: {str(e)}"
+
+    return JSONResponse(content=checks)
 
 
 # For running directly with uvicorn

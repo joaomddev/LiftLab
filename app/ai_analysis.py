@@ -207,12 +207,14 @@ async def analyze_with_ai(
 
     Returns parsed JSON dict, or None if the call fails / is disabled.
     """
-    key = api_key or OPENAI_API_KEY
+    # Read env var at call time (not import time) so Railway hot-reloads work
+    key = api_key or os.getenv("OPENAI_API_KEY", "")
     if not key:
-        logger.info("AI analysis skipped — OPENAI_API_KEY not set")
+        logger.warning("AI analysis skipped — OPENAI_API_KEY not set (env var is empty)")
         return None
 
-    mdl = model or OPENAI_MODEL
+    mdl = model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    logger.info("AI analysis starting — model=%s, language=%s, key=sk-...%s", mdl, language, key[-4:] if len(key) > 4 else "????")
     system_prompt = _get_system_prompt(language)
 
     # Build the user message with the compact data

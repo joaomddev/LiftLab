@@ -1,8 +1,8 @@
 ﻿{
   "info": {
     "_postman_id": "athlifyr-api-v2",
-    "name": "Athlifyr Video Analysis API v2.0",
-    "description": "API para análise de vídeos de fitness",
+    "name": "Athlifyr Video Analysis API v2.1",
+    "description": "API para análise de vídeos de fitness com tracking de barra, pose estimation e análise AI.\n\nv2.1 — Adicionados parâmetros enable_ai e language para análise inteligente com OpenAI GPT.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -43,6 +43,7 @@
     },
     {
       "name": "Analyze Full",
+      "description": "Análise completa com tracking de barra + pose de perfil.\nParâmetros enable_ai e language controlam a análise AI (desligada por default).",
       "item": [
         {
           "name": "Analyze Full - Railway",
@@ -51,25 +52,79 @@
             "body": {
               "mode": "formdata",
               "formdata": [
-                { "key": "video", "type": "file", "src": "" },
-                { "key": "seed_x", "value": "512", "type": "text" },
-                { "key": "seed_y", "value": "384", "type": "text" },
-                { "key": "seed_frame", "value": "0", "type": "text" },
-                { "key": "show_angles", "value": "true", "type": "text" },
-                { "key": "auto_detect", "value": "true", "type": "text" }
+                { "key": "video", "type": "file", "src": "", "description": "Vídeo de perfil (.mp4, .mov, .avi)" },
+                { "key": "seed_x", "value": "50", "type": "text", "description": "Posição X do peso em % (0-100)" },
+                { "key": "seed_y", "value": "60", "type": "text", "description": "Posição Y do peso em % (0-100)" },
+                { "key": "seed_frame", "value": "0", "type": "text", "description": "Frame onde o ponto foi selecionado" },
+                { "key": "show_angles", "value": "true", "type": "text", "description": "Mostrar ângulos no vídeo" },
+                { "key": "auto_detect", "value": "true", "type": "text", "description": "Auto-detectar centro do disco" },
+                { "key": "enable_ai", "value": "false", "type": "text", "description": "🆕 Activar análise AI (default: false)" },
+                { "key": "language", "value": "pt", "type": "text", "description": "🆕 Língua da resposta AI: pt, en, es, fr, de, it" }
               ]
             },
             "url": {
               "raw": "{{railway_url}}/analyze/full",
               "host": ["{{railway_url}}"],
               "path": ["analyze", "full"]
-            }
+            },
+            "description": "Análise completa sem AI (comportamento padrão)."
+          }
+        },
+        {
+          "name": "Analyze Full + AI (PT) - Railway",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "video", "type": "file", "src": "", "description": "Vídeo de perfil (.mp4, .mov, .avi)" },
+                { "key": "seed_x", "value": "50", "type": "text", "description": "Posição X do peso em % (0-100)" },
+                { "key": "seed_y", "value": "60", "type": "text", "description": "Posição Y do peso em % (0-100)" },
+                { "key": "seed_frame", "value": "0", "type": "text" },
+                { "key": "show_angles", "value": "true", "type": "text" },
+                { "key": "auto_detect", "value": "true", "type": "text" },
+                { "key": "enable_ai", "value": "true", "type": "text", "description": "AI activada" },
+                { "key": "language", "value": "pt", "type": "text", "description": "Resposta em Português" }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/full",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "full"]
+            },
+            "description": "Análise completa COM AI em Português. O campo ai_analysis terá exercício, reps, score e coaching."
+          }
+        },
+        {
+          "name": "Analyze Full + AI (EN) - Railway",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "video", "type": "file", "src": "", "description": "Vídeo de perfil (.mp4, .mov, .avi)" },
+                { "key": "seed_x", "value": "50", "type": "text", "description": "Posição X do peso em % (0-100)" },
+                { "key": "seed_y", "value": "60", "type": "text", "description": "Posição Y do peso em % (0-100)" },
+                { "key": "seed_frame", "value": "0", "type": "text" },
+                { "key": "show_angles", "value": "true", "type": "text" },
+                { "key": "auto_detect", "value": "true", "type": "text" },
+                { "key": "enable_ai", "value": "true", "type": "text", "description": "AI activada" },
+                { "key": "language", "value": "en", "type": "text", "description": "Resposta em English" }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/full",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "full"]
+            },
+            "description": "Análise completa COM AI em Inglês."
           }
         }
       ]
     },
     {
       "name": "Analyze Body",
+      "description": "Análise corporal com pose estimation (sem tracking de barra).\nParâmetros enable_ai e language controlam a análise AI (desligada por default).",
       "item": [
         {
           "name": "Analyze Body - Railway",
@@ -78,15 +133,86 @@
             "body": {
               "mode": "formdata",
               "formdata": [
-                { "key": "video", "type": "file", "src": "" },
-                { "key": "show_angles", "value": "true", "type": "text" }
+                { "key": "video", "type": "file", "src": "", "description": "Vídeo de qualquer ângulo (.mp4, .mov, .avi)" },
+                { "key": "show_angles", "value": "true", "type": "text", "description": "Mostrar ângulos no vídeo" },
+                { "key": "enable_ai", "value": "false", "type": "text", "description": "🆕 Activar análise AI (default: false)" },
+                { "key": "language", "value": "pt", "type": "text", "description": "🆕 Língua da resposta AI: pt, en, es, fr, de, it" }
               ]
             },
             "url": {
               "raw": "{{railway_url}}/analyze/body",
               "host": ["{{railway_url}}"],
               "path": ["analyze", "body"]
-            }
+            },
+            "description": "Análise corporal sem AI (comportamento padrão)."
+          }
+        },
+        {
+          "name": "Analyze Body + AI (PT) - Railway",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "video", "type": "file", "src": "", "description": "Vídeo de qualquer ângulo (.mp4, .mov, .avi)" },
+                { "key": "show_angles", "value": "true", "type": "text" },
+                { "key": "enable_ai", "value": "true", "type": "text", "description": "AI activada" },
+                { "key": "language", "value": "pt", "type": "text", "description": "Resposta em Português" }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/body",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "body"]
+            },
+            "description": "Análise corporal COM AI em Português."
+          }
+        },
+        {
+          "name": "Analyze Body + AI (EN) - Railway",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "video", "type": "file", "src": "", "description": "Vídeo de qualquer ângulo (.mp4, .mov, .avi)" },
+                { "key": "show_angles", "value": "true", "type": "text" },
+                { "key": "enable_ai", "value": "true", "type": "text", "description": "AI activada" },
+                { "key": "language", "value": "en", "type": "text", "description": "Resposta em English" }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/body",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "body"]
+            },
+            "description": "Análise corporal COM AI em Inglês."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Debug",
+      "description": "Endpoints de debug e diagnóstico.",
+      "item": [
+        {
+          "name": "Debug Detect - Railway",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "image", "type": "file", "src": "", "description": "Imagem do frame (.jpg, .png)" },
+                { "key": "seed_x", "value": "50", "type": "text", "description": "Posição X em % (0-100)" },
+                { "key": "seed_y", "value": "60", "type": "text", "description": "Posição Y em % (0-100)" }
+              ]
+            },
+            "url": {
+              "raw": "{{railway_url}}/debug/detect",
+              "host": ["{{railway_url}}"],
+              "path": ["debug", "detect"]
+            },
+            "description": "Testar deteção do disco/peso numa imagem estática. Retorna JSON com coordenadas e percentagens."
           }
         }
       ]
@@ -102,7 +228,8 @@
               "raw": "{{railway_url}}/download/filename.mp4",
               "host": ["{{railway_url}}"],
               "path": ["download", "filename.mp4"]
-            }
+            },
+            "description": "Download do vídeo processado. Substituir 'filename.mp4' pelo valor de video_url da resposta."
           }
         }
       ]
