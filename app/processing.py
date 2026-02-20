@@ -11,7 +11,7 @@ import cv2
 from .models import TrackingMetadata, TrackingResponse, FrameData, TrackingSummary, OverlayType
 from .video_io import (
     VideoInfo, VideoWriter, validate_video_file, get_video_info,
-    read_frames, ms_to_frame, save_temp_video
+    read_frames, ms_to_frame, save_temp_video, reencode_h264
 )
 from .tracker import BarbellTracker, TrackingResult, TrackerType
 from .renderer import VideoRenderer, OverlayConfig
@@ -218,12 +218,15 @@ def render_output_video(
         start_frame = 0
         end_frame = video_info.frame_count
     
-    # Write output video
+    # Write output video (raw frames via OpenCV)
     with VideoWriter(output_path, video_info.width, video_info.height, output_fps) as writer:
         for frame_idx, frame in read_frames(input_path, start_frame, end_frame):
             # Render overlays
             output_frame = renderer.render_frame(frame, frame_idx, tracking_result)
             writer.write_frame(output_frame)
+
+    # Re-encode to H.264 Baseline + faststart for universal browser/mobile support
+    reencode_h264(output_path, output_path)
 
 
 def cleanup_old_files(output_dir: Path, max_age_hours: float = 1.0) -> int:

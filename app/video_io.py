@@ -1,6 +1,8 @@
 """Video I/O utilities for reading and writing video files."""
 
 import os
+import shutil
+import subprocess
 import tempfile
 from typing import Tuple, Optional, Generator
 from dataclasses import dataclass
@@ -295,3 +297,70 @@ def save_temp_video(video_bytes: bytes, suffix: str = ".mp4") -> str:
     finally:
         os.close(fd)
     return path
+
+
+def reencode_h264(input_path: str, output_path: str) -> None:
+    """
+    Re-encode a video to H.264 (Baseline profile) with faststart for broad
+    browser / mobile compatibility.
+
+    Uses ffmpeg under the hood. The input file is replaced by the re-encoded
+    output when *input_path* == *output_path*; otherwise the re-encoded file
+    is written to *output_path* directly.
+
+    Args:
+        input_path:  Path to the source video (any codec).
+        output_path: Destination path for the H.264 MP4.
+
+    Raises:
+        VideoWriteError: If ffmpeg is not found or exits with a non-zero code.
+    """
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is None:
+        raise VideoWriteError(
+            "ffmpeg not found in PATH – cannot re-encode to H.264"
+        )
+
+    same_file = os.path.abspath(input_path) == os.path.abspath(output_path)
+
+    # Write to a temp file first when src == dst to avoid clobbering
+    if same_file:
+        fd, tmp_path = tempfile.mkstemp(suffix=".mp4")
+        os.close(fd)
+        final_path = tmp_path
+    else:
+        final_path = output_path
+
+    cmd = [
+        ffmpeg_bin,
+        "-y",                    # overwrite without asking
+        "-i", input_path,
+        "-c:v", "libx264",
+        "-profile:v", "baseline",
+        "-level", "3.1",
+        "-pix_fmt", "yuv420p",
+        "-preset", "fast",
+        "-crf", "23",
+        "-an",                   # strip audio (none expected)
+        "-movflags", "+faststart",
+        final_path,
+    ]
+
+    try:
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        raise VideoWriteError("ffmpeg timed out during H.264 re-encode")
+
+    if result.returncode != 0:
+        stderr_text = result.stderr.decode("utf-8", errors="replace")[-2000:]
+        raise VideoWriteError(
+            f"ffmpeg re-encode failed (exit {result.returncode}):\n{stderr_text}"
+        )
+
+    if same_file:
+        shutil.move(tmp_path, output_path)
