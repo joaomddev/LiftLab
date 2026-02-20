@@ -6,6 +6,8 @@ from typing import Optional, List, Dict, Any
 from dataclasses import dataclass, field
 import mediapipe as mp
 
+from .video_io import reencode_h264
+
 
 # Initialize MediaPipe Pose
 mp_pose = mp.solutions.pose
@@ -852,7 +854,10 @@ def process_pose_video(
     
     cap.release()
     out.release()
-    
+
+    # Re-encode to H.264 Baseline + faststart for universal browser/mobile support
+    reencode_h264(output_path, output_path)
+
     # Calculate average angles
     avg_angles = {}
     if all_angles:
@@ -1082,7 +1087,10 @@ def process_full_analysis_video(
     
     cap.release()
     out.release()
-    
+
+    # Re-encode to H.264 Baseline + faststart for universal browser/mobile support
+    reencode_h264(output_path, output_path)
+
     # Calculate average angles
     avg_angles = {}
     if all_angles:
@@ -1364,7 +1372,10 @@ def process_body_analysis_video(
     
     cap.release()
     out.release()
-    
+
+    # Re-encode to H.264 Baseline + faststart for universal browser/mobile support
+    reencode_h264(output_path, output_path)
+
     # Calculate average angles
     avg_angles = {}
     if all_angles:
