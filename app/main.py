@@ -116,8 +116,8 @@ async def health_check():
 async def analyze_full(
     background_tasks: BackgroundTasks,
     video: UploadFile = File(..., description="Vídeo de perfil (mp4, mov, avi)"),
-    seed_x: int = Form(..., ge=0, description="Coordenada X onde clicaste no peso"),
-    seed_y: int = Form(..., ge=0, description="Coordenada Y onde clicaste no peso"),
+    seed_x: float = Form(..., ge=0, le=100, description="Posição X do peso em % da largura (0=esquerda, 100=direita)"),
+    seed_y: float = Form(..., ge=0, le=100, description="Posição Y do peso em % da altura (0=topo, 100=fundo)"),
     seed_frame: Optional[int] = Form(0, ge=0, description="Frame onde selecionaste o ponto"),
     show_angles: bool = Form(True, description="Mostrar ângulos no vídeo"),
     max_duration_sec: Optional[float] = Form(20.0, gt=0, le=30, description="Duração máxima (segundos, max 30)"),
@@ -134,7 +134,8 @@ async def analyze_full(
     
     ## Parâmetros
     - **video**: Ficheiro de vídeo (vista lateral/perfil)
-    - **seed_x, seed_y**: Coordenadas onde o user tocou no peso/disco
+    - **seed_x**: Posição X do peso em % da largura do vídeo (0=esquerda, 100=direita)
+    - **seed_y**: Posição Y do peso em % da altura do vídeo (0=topo, 100=fundo)
     - **seed_frame**: Frame onde o ponto foi selecionado (default: 0)
     - **show_angles**: Mostrar valores dos ângulos (default: true)
     - **max_duration_sec**: Duração máxima a processar (default: 60s)
@@ -194,8 +195,17 @@ async def analyze_full(
             _input_path = downscale_if_needed(temp_video_path)
             _scaled = _input_path != temp_video_path  # True if a new temp file was created
             try:
-                _final_seed_x = seed_x
-                _final_seed_y = seed_y
+                # Convert seed percentages (0–100) to absolute pixel coordinates
+                # using the actual dimensions of the (possibly downscaled) video
+                _cap_dims = cv2.VideoCapture(_input_path)
+                _vid_w = int(_cap_dims.get(cv2.CAP_PROP_FRAME_WIDTH))
+                _vid_h = int(_cap_dims.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                _cap_dims.release()
+                _seed_px_x = int(round(seed_x / 100.0 * _vid_w))
+                _seed_px_y = int(round(seed_y / 100.0 * _vid_h))
+
+                _final_seed_x = _seed_px_x
+                _final_seed_y = _seed_px_y
                 _detected_radius = None
 
                 if auto_detect:
@@ -205,7 +215,7 @@ async def analyze_full(
                         cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
                         ret, frame = cap.read()
                         if ret and frame is not None:
-                            detected = find_circle_at_point(frame, seed_x, seed_y)
+                            detected = find_circle_at_point(frame, _seed_px_x, _seed_px_y)
                             if detected:
                                 _final_seed_x = detected.center_x
                                 _final_seed_y = detected.center_y
