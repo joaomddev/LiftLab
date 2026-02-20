@@ -830,6 +830,7 @@ async def debug_ai(
     checks = {
         "openai_api_key_set": False,
         "openai_api_key_preview": None,
+        "openai_api_key_length": None,
         "openai_model": None,
         "openai_package_installed": False,
         "openai_package_version": None,
@@ -839,15 +840,30 @@ async def debug_ai(
         "test_response": None,
         "language_requested": language,
         "supported_languages": ["pt", "en", "es", "fr", "de", "it"],
+        "env_debug": {
+            k: f"...{v[-4:]}" if len(v) > 8 else f"({len(v)} chars)"
+            for k, v in os.environ.items()
+            if "OPENAI" in k.upper()
+        },
+        "total_env_vars": len(os.environ),
     }
 
     # 1. Check API key
     api_key = os.getenv("OPENAI_API_KEY", "")
+    # Also try common typos / case variants
+    if not api_key:
+        for variant in ["openai_api_key", "OpenAI_API_Key", "OPENAI_KEY", "OPEN_AI_API_KEY"]:
+            api_key = os.getenv(variant, "")
+            if api_key:
+                checks["api_call_error"] = f"Found key under wrong name: '{variant}' — rename to 'OPENAI_API_KEY'"
+                break
+    
     if api_key:
         checks["openai_api_key_set"] = True
-        checks["openai_api_key_preview"] = f"sk-...{api_key[-4:]}" if len(api_key) > 8 else "too_short"
+        checks["openai_api_key_length"] = len(api_key)
+        checks["openai_api_key_preview"] = f"sk-...{api_key[-4:]}" if len(api_key) > 8 else f"too_short({len(api_key)}chars)"
     else:
-        checks["api_call_error"] = "OPENAI_API_KEY env var is not set or empty"
+        checks["api_call_error"] = "OPENAI_API_KEY env var is not set or empty. Check Railway Variables tab — the variable must be on the same service (not just shared)."
         return JSONResponse(content=checks)
 
     # 2. Check model

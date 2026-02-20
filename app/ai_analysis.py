@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 # ============================================================
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")  # Fast + cheap, upgrade to gpt-4o for best quality
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")  # Best quality model for detailed biomechanics analysis
 
 # ── Language mappings ──
 SUPPORTED_LANGUAGES = {
@@ -213,7 +213,7 @@ async def analyze_with_ai(
         logger.warning("AI analysis skipped — OPENAI_API_KEY not set (env var is empty)")
         return None
 
-    mdl = model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    mdl = model or os.getenv("OPENAI_MODEL", "gpt-4o")
     logger.info("AI analysis starting — model=%s, language=%s, key=sk-...%s", mdl, language, key[-4:] if len(key) > 4 else "????")
     system_prompt = _get_system_prompt(language)
 
@@ -236,7 +236,7 @@ async def analyze_with_ai(
             ],
             response_format={"type": "json_object"},
             temperature=0.3,  # Low temp for consistent, factual analysis
-            max_tokens=2000,
+            max_tokens=4000,
         )
 
         raw = response.choices[0].message.content
