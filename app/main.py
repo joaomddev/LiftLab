@@ -216,6 +216,7 @@ async def analyze_full(
                 _final_seed_x = _seed_px_x
                 _final_seed_y = _seed_px_y
                 _detected_radius = None
+                _circle_found = False
 
                 if auto_detect:
                     cap = cv2.VideoCapture(_input_path)
@@ -229,14 +230,17 @@ async def analyze_full(
                                 _final_seed_x = detected.center_x
                                 _final_seed_y = detected.center_y
                                 _detected_radius = detected.radius
+                                _circle_found = True
                     finally:
                         cap.release()
 
+                # If no circle was detected, disable Hough refinement during
+                # tracking — it would just add noise on non-circular objects.
                 tracker = BarbellTracker(
                     tracker_type=TrackerType.CSRT,
                     roi_size=120,
                     confidence_threshold=0.3,
-                    use_refinement=True,
+                    use_refinement=_circle_found,
                     smoothing=True,
                     smoothing_window=5
                 )

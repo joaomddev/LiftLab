@@ -116,18 +116,18 @@ def find_circle_at_point(
             containing_circles.append((cx, cy, r, distance))
     
     if containing_circles:
-        # Pick circle with center CLOSEST to the click point
-        # This avoids both tiny circles (bolt) and huge circles (false positive)
-        # The actual plate edge is what user clicks, so center should be reasonably close
-        containing_circles.sort(key=lambda c: c[3])  # Sort by distance to center
+        # ── Selection strategy ──
+        # When the user taps the barbell, the click is usually inside
+        # *multiple* concentric circles (small inner plate, large outer
+        # plate, etc.).  Picking the one whose center is closest to the
+        # click often selects the big outer plate by accident.
+        #
+        # Better heuristic: pick the **smallest circle** that still
+        # contains the click.  This gives us the plate the user actually
+        # intended to select (the inner/visible one), not the large
+        # outer ring.
+        containing_circles.sort(key=lambda c: c[2])  # Sort by radius (smallest first)
         cx, cy, r, dist = containing_circles[0]
-        
-        # If the closest center is still far, maybe user clicked near edge - pick a medium-sized one
-        if dist > r * 0.8 and len(containing_circles) > 1:
-            # User clicked near edge, check if there's a better fit
-            # Pick the one where click is closest to being on the radius (edge)
-            best = min(containing_circles, key=lambda c: abs(c[3] - c[2] * 0.7))
-            cx, cy, r, dist = best
         
         return DetectedPlate(
             center_x=cx,
