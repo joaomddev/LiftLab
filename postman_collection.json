@@ -214,6 +214,36 @@
             },
             "description": "Testar deteção do disco/peso numa imagem estática. Retorna JSON com coordenadas e percentagens."
           }
+        },
+        {
+          "name": "Debug AI - Railway",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{railway_url}}/debug/ai?language=pt",
+              "host": ["{{railway_url}}"],
+              "path": ["debug", "ai"],
+              "query": [
+                { "key": "language", "value": "pt", "description": "Língua do teste (pt, en, es, fr, de, it)" }
+              ]
+            },
+            "description": "Testa se a análise AI está configurada: verifica OPENAI_API_KEY, pacote openai, e faz uma chamada de teste ao modelo."
+          }
+        },
+        {
+          "name": "Debug AI (EN) - Railway",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{railway_url}}/debug/ai?language=en",
+              "host": ["{{railway_url}}"],
+              "path": ["debug", "ai"],
+              "query": [
+                { "key": "language", "value": "en", "description": "Teste em inglês" }
+              ]
+            },
+            "description": "Testa AI com resposta em inglês."
+          }
         }
       ]
     },
