@@ -314,6 +314,7 @@ class AnalyzeFullUrlRequest(BaseModel):
     seed_y: float = Field(..., ge=0, le=100, description="Y position of barbell as % of video height (0–100)")
     seed_frame: int = Field(default=0, ge=0, description="Frame index where the seed point was selected")
     show_angles: bool = Field(default=True, description="Overlay joint angles on the output video")
+    show_body: bool = Field(default=True, description="Draw body skeleton on the video. When false, only the barbell path is rendered.")
     max_duration_sec: float = Field(default=30, gt=0, le=31, description="Maximum video duration to process (seconds)")
     auto_detect: bool = Field(default=True, description="Auto-detect barbell plate center")
     enable_ai: bool = Field(default=False, description="Enable AI exercise analysis")

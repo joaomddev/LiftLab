@@ -129,6 +129,7 @@ async def analyze_full(
     seed_y: float = Form(..., ge=0, le=100, description="Posição Y do peso em % da altura (0=topo, 100=fundo)"),
     seed_frame: Optional[int] = Form(0, ge=0, description="Frame onde selecionaste o ponto"),
     show_angles: bool = Form(True, description="Mostrar ângulos no vídeo"),
+    show_body: bool = Form(True, description="Desenhar esqueleto corporal no vídeo (false = apenas path da barra)"),
     max_duration_sec: Optional[float] = Form(20.0, gt=0, le=30, description="Duração máxima (segundos, max 30)"),
     auto_detect: bool = Form(True, description="Auto-detectar centro do disco"),
     enable_ai: bool = Form(False, description="Activar análise AI do exercício (requer OPENAI_API_KEY)"),
@@ -263,6 +264,7 @@ async def analyze_full(
                     output_path=_output_path,
                     tracking_result=_tracking_result if _tracking_success else None,
                     show_angles=show_angles,
+                    show_body=show_body,
                     max_duration_sec=max_duration_sec or 20.0
                 )
                 return _final_seed_x, _final_seed_y, _detected_radius, _tracking_result, _tracking_success, _output_filename, _stats
@@ -901,6 +903,7 @@ async def analyze_full_url(
         seed_frame = request.seed_frame
         auto_detect = request.auto_detect
         show_angles = request.show_angles
+        show_body = request.show_body
         max_duration_sec = request.max_duration_sec
 
         def _run_full_analysis():
@@ -953,6 +956,7 @@ async def analyze_full_url(
                     output_path=_output_path,
                     tracking_result=_tracking_result if _tracking_success else None,
                     show_angles=show_angles,
+                    show_body=show_body,
                     max_duration_sec=max_duration_sec,
                 )
                 return (

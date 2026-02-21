@@ -73,6 +73,7 @@
                 { "key": "seed_y", "value": "60", "type": "text", "description": "Posição Y do peso em % (0-100)" },
                 { "key": "seed_frame", "value": "0", "type": "text", "description": "Frame onde o ponto foi selecionado" },
                 { "key": "show_angles", "value": "true", "type": "text", "description": "Mostrar ângulos no vídeo" },
+                { "key": "show_body", "value": "true", "type": "text", "description": "Desenhar esqueleto corporal (false = apenas path da barra)" },
                 { "key": "auto_detect", "value": "true", "type": "text", "description": "Auto-detectar centro do disco" },
                 { "key": "enable_ai", "value": "false", "type": "text", "description": "🆕 Activar análise AI (default: false)" },
                 { "key": "language", "value": "pt", "type": "text", "description": "🆕 Língua da resposta AI: pt, en, es, fr, de, it" }
@@ -98,6 +99,7 @@
                 { "key": "seed_y", "value": "60", "type": "text", "description": "Posição Y do peso em % (0-100)" },
                 { "key": "seed_frame", "value": "0", "type": "text" },
                 { "key": "show_angles", "value": "true", "type": "text" },
+                { "key": "show_body", "value": "true", "type": "text" },
                 { "key": "auto_detect", "value": "true", "type": "text" },
                 { "key": "enable_ai", "value": "true", "type": "text", "description": "AI activada" },
                 { "key": "language", "value": "pt", "type": "text", "description": "Resposta em Português" }
@@ -123,6 +125,7 @@
                 { "key": "seed_y", "value": "60", "type": "text", "description": "Posição Y do peso em % (0-100)" },
                 { "key": "seed_frame", "value": "0", "type": "text" },
                 { "key": "show_angles", "value": "true", "type": "text" },
+                { "key": "show_body", "value": "true", "type": "text" },
                 { "key": "auto_detect", "value": "true", "type": "text" },
                 { "key": "enable_ai", "value": "true", "type": "text", "description": "AI activada" },
                 { "key": "language", "value": "en", "type": "text", "description": "Resposta em English" }
@@ -220,7 +223,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"result_upload_url\": null\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"show_body\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {
@@ -240,7 +243,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": true,\n  \"language\": \"pt\",\n  \"result_upload_url\": null\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"show_body\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": true,\n  \"language\": \"pt\",\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {
@@ -260,7 +263,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"trim_start_sec\": 2.0,\n  \"trim_end_sec\": 8.0,\n  \"result_upload_url\": null\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"show_body\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"trim_start_sec\": 2.0,\n  \"trim_end_sec\": 8.0,\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {

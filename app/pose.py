@@ -877,6 +877,7 @@ def process_full_analysis_video(
     output_path: str,
     tracking_result,  # TrackingResult from tracker
     show_angles: bool = True,
+    show_body: bool = True,
     max_duration_sec: float = 120.0
 ) -> Dict[str, Any]:
     """
@@ -884,7 +885,7 @@ def process_full_analysis_video(
     
     This is the 2-in-1 endpoint that combines:
     - Golden barbell path line (from tracking)
-    - Green neon skeleton with angles (from pose)
+    - Green neon skeleton with angles (from pose) — only when show_body=True
     - Athlifyr watermark
     
     Args:
@@ -892,6 +893,7 @@ def process_full_analysis_video(
         output_path: Path to output video
         tracking_result: TrackingResult object with barbell positions
         show_angles: Whether to show angle values on video
+        show_body: Whether to draw the body skeleton on video
         max_duration_sec: Maximum video duration to process
         
     Returns:
@@ -1039,13 +1041,14 @@ def process_full_analysis_video(
                 
                 all_angles.append(angles)
                 
-                # Draw pose skeleton on the frame (already has tracking line)
-                pose_result = PoseResult(
-                    detected=True,
-                    landmarks=landmarks,
-                    angles=angles
-                )
-                output_frame = draw_pose_skeleton(output_frame, pose_result, draw_angles=show_angles)
+                # Draw pose skeleton on the frame (only when show_body is True)
+                if show_body:
+                    pose_result = PoseResult(
+                        detected=True,
+                        landmarks=landmarks,
+                        angles=angles
+                    )
+                    output_frame = draw_pose_skeleton(output_frame, pose_result, draw_angles=show_angles)
                 
                 # Store full 3D skeleton data for this frame
                 full_pose_result = PoseResult(
