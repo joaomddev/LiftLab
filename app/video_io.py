@@ -290,7 +290,7 @@ def validate_video_file(file_path: str, max_duration_sec: float = 120.0) -> Tupl
             None,
         )
 
-    if info.duration_sec > max_duration_sec:
+    if info.duration_sec > max_duration_sec + 1.0:
         return False, f"Video duration ({info.duration_sec:.1f}s) exceeds maximum ({max_duration_sec}s)", None
     
     return True, "Video is valid", info
