@@ -1000,6 +1000,9 @@ async def analyze_full_url(
         if request.result_upload_url:
             output_path = str(OUTPUT_DIR / output_filename)
             b2_uploaded = await upload_result_to_b2(output_path, request.result_upload_url)
+            if b2_uploaded:
+                # Return the clean B2 URL (without presigned query params)
+                video_url = request.result_upload_url.split("?")[0]
 
         return FullAnalysisResponse(
             success=True,
@@ -1126,6 +1129,9 @@ async def analyze_body_url(
         if request.result_upload_url:
             output_path = str(OUTPUT_DIR / output_filename)
             b2_uploaded = await upload_result_to_b2(output_path, request.result_upload_url)
+            if b2_uploaded:
+                # Return the clean B2 URL (without presigned query params)
+                video_url = request.result_upload_url.split("?")[0]
 
         return BodyAnalysisResponse(
             success=True,
