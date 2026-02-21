@@ -896,9 +896,8 @@ async def analyze_full_url(
             raise HTTPException(status_code=400, detail=f"Vídeo inválido: {message}")
 
         # 4. Process (same logic as /analyze/full)
-        # Convert normalized 0–1 seed to percentage 0–100 (internal format)
-        seed_x = request.seed_x * 100.0
-        seed_y = request.seed_y * 100.0
+        seed_x = request.seed_x
+        seed_y = request.seed_y
         seed_frame = request.seed_frame
         auto_detect = request.auto_detect
         show_angles = request.show_angles

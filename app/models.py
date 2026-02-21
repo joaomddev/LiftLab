@@ -310,8 +310,8 @@ class AnalyzeFullUrlRequest(BaseModel):
     """Request model for /analyze/full/url — accepts a presigned video URL."""
     video_url: str = Field(..., description="Presigned S3/B2 download URL for the video")
     content_type: str = Field(default="video/mp4", description="MIME type of the video")
-    seed_x: float = Field(..., ge=0, le=1, description="Normalized X position of barbell (0–1)")
-    seed_y: float = Field(..., ge=0, le=1, description="Normalized Y position of barbell (0–1)")
+    seed_x: float = Field(..., ge=0, le=100, description="X position of barbell as % of video width (0–100)")
+    seed_y: float = Field(..., ge=0, le=100, description="Y position of barbell as % of video height (0–100)")
     seed_frame: int = Field(default=0, ge=0, description="Frame index where the seed point was selected")
     show_angles: bool = Field(default=True, description="Overlay joint angles on the output video")
     max_duration_sec: float = Field(default=30, gt=0, le=30, description="Maximum video duration to process (seconds)")
