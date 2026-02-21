@@ -40,6 +40,7 @@ ENV B2_APPLICATION_KEY=""
 ENV B2_BUCKET_ID=""
 ENV B2_BUCKET_NAME=""
 ENV B2_BUCKET_URL=""
+ENV B2_S3_ENDPOINT="https://s3.us-east-005.backblazeb2.com"
 
 # Expose port
 EXPOSE 8000

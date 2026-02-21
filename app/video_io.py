@@ -783,3 +783,80 @@ async def upload_result_to_b2(file_path: str, upload_url: str, timeout: float = 
     except Exception as e:
         _logger.warning("B2 upload failed (exception): %s", e)
         return False
+
+
+# ============================================================
+# Delete input video from B2 after processing (cleanup)
+# ============================================================
+
+def _get_b2_s3_client():
+    """
+    Create a boto3 S3 client for Backblaze B2 using env vars.
+    Returns None if credentials are not configured.
+    """
+    import logging
+    _logger = logging.getLogger(__name__)
+    try:
+        import boto3
+        key_id = os.environ.get("B2_APPLICATION_KEY_ID", "")
+        app_key = os.environ.get("B2_APPLICATION_KEY", "")
+        bucket_url = os.environ.get("B2_BUCKET_URL", "")
+        if not key_id or not app_key or not bucket_url:
+            _logger.warning("B2 credentials not configured — skipping S3 client creation")
+            return None
+        # B2 S3-compatible endpoint: https://s3.{region}.backblazeb2.com
+        # Derive from B2_BUCKET_URL (e.g. https://f003.backblazeb2.com → s3.us-east-005.backblazeb2.com)
+        # Or use the standard S3 endpoint for the region
+        endpoint = os.environ.get("B2_S3_ENDPOINT", "https://s3.us-east-005.backblazeb2.com")
+        return boto3.client(
+            "s3",
+            endpoint_url=endpoint,
+            aws_access_key_id=key_id,
+            aws_secret_access_key=app_key,
+        )
+    except ImportError:
+        _logger.warning("boto3 not installed — cannot delete from B2")
+        return None
+    except Exception as e:
+        _logger.warning("Failed to create B2 S3 client: %s", e)
+        return None
+
+
+def delete_video_from_b2(video_url: str) -> bool:
+    """
+    Delete the input video from B2 after processing.
+
+    Extracts the object key from the presigned download URL and deletes it
+    using the B2 S3-compatible API.
+
+    Returns True if deletion succeeded, False otherwise.
+    """
+    import logging
+    _logger = logging.getLogger(__name__)
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(video_url)
+        # The path is /{bucket}/{key} — strip the leading /bucket/ part
+        path_parts = parsed.path.lstrip("/").split("/", 1)
+        if len(path_parts) < 2:
+            _logger.warning("Cannot extract object key from URL: %s", video_url)
+            return False
+        bucket_name = path_parts[0]
+        object_key = path_parts[1]
+
+        # Use env bucket name if it matches, otherwise use from URL
+        env_bucket = os.environ.get("B2_BUCKET_NAME", "")
+        if env_bucket:
+            bucket_name = env_bucket
+
+        client = _get_b2_s3_client()
+        if client is None:
+            return False
+
+        _logger.info("Deleting input video from B2: bucket=%s key=%s", bucket_name, object_key)
+        client.delete_object(Bucket=bucket_name, Key=object_key)
+        _logger.info("Input video deleted from B2 successfully")
+        return True
+    except Exception as e:
+        _logger.warning("Failed to delete input video from B2 (non-fatal): %s", e)
+        return False

@@ -28,7 +28,7 @@ from .tracker import BarbellTracker, TrackerType
 from .video_io import (
     validate_video_file, downscale_if_needed, compress_if_needed,
     download_video_from_url, trim_video, transcode_webm_to_mp4,
-    upload_result_to_b2,
+    upload_result_to_b2, delete_video_from_b2,
 )
 from .ai_analysis import prepare_analysis_payload, analyze_with_ai, extract_key_frames
 
@@ -1003,6 +1003,9 @@ async def analyze_full_url(
                 # Return the clean B2 URL (without presigned query params)
                 video_url = request.result_upload_url.split("?")[0]
 
+        # Delete input video from B2 to free storage (fire-and-forget)
+        background_tasks.add_task(delete_video_from_b2, request.video_url)
+
         return FullAnalysisResponse(
             success=True,
             message=f"Analysis complete! Tracking: {'✓' if tracking_success else '✗'}, Pose: {stats['pose_detection_rate']:.0f}%",
@@ -1131,6 +1134,9 @@ async def analyze_body_url(
             if b2_uploaded:
                 # Return the clean B2 URL (without presigned query params)
                 video_url = request.result_upload_url.split("?")[0]
+
+        # Delete input video from B2 to free storage (fire-and-forget)
+        background_tasks.add_task(delete_video_from_b2, request.video_url)
 
         return BodyAnalysisResponse(
             success=True,
