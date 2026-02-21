@@ -1,8 +1,8 @@
 ﻿{
   "info": {
     "_postman_id": "athlifyr-api-v2",
-    "name": "Athlifyr Video Analysis API v2.1",
-    "description": "API para análise de vídeos de fitness com tracking de barra, pose estimation e análise AI.\n\nv2.1 — Adicionados parâmetros enable_ai e language para análise inteligente com OpenAI GPT.",
+    "name": "Athlifyr Video Analysis API v2.2",
+    "description": "API para análise de vídeos de fitness com tracking de barra, pose estimation e análise AI.\n\nv2.2 — Novos endpoints URL-based (/analyze/full/url e /analyze/body/url) para fluxo Backblaze B2.\nv2.1 — Adicionados parâmetros enable_ai e language para análise inteligente com OpenAI GPT.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -11,6 +11,22 @@
       "key": "railway_url",
       "value": "https://barbell-path-tracker-production.up.railway.app",
       "type": "string"
+    },
+    {
+      "key": "b2_bucket_url",
+      "value": "https://f003.backblazeb2.com",
+      "type": "string"
+    },
+    {
+      "key": "b2_bucket_name",
+      "value": "athlifyr",
+      "type": "string"
+    },
+    {
+      "key": "test_video_url",
+      "value": "https://s3.us-east-005.backblazeb2.com/athlifyr/uploads/test/sample.mp4",
+      "type": "string",
+      "description": "Replace with a real presigned B2 download URL for testing"
     }
   ],
   "item": [
@@ -187,6 +203,158 @@
               "path": ["analyze", "body"]
             },
             "description": "Análise corporal COM AI em Inglês."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analyze Full (URL)",
+      "description": "🆕 Análise completa via URL presigned (Backblaze B2).\nO servidor descarrega o vídeo — Vercel envia apenas JSON (~1 KB).\nEndpoint: POST /analyze/full/url",
+      "item": [
+        {
+          "name": "Analyze Full URL - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/full/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "full", "url"]
+            },
+            "description": "Análise completa via URL (sem AI). Substituir test_video_url por uma presigned URL B2 válida."
+          }
+        },
+        {
+          "name": "Analyze Full URL + AI (PT) - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": true,\n  \"language\": \"pt\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/full/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "full", "url"]
+            },
+            "description": "Análise completa via URL COM AI em Português."
+          }
+        },
+        {
+          "name": "Analyze Full URL + Trim - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"trim_start_sec\": 2.0,\n  \"trim_end_sec\": 8.0\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/full/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "full", "url"]
+            },
+            "description": "Análise completa via URL com trim (corta o vídeo entre 2s e 8s antes de processar)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analyze Body (URL)",
+      "description": "🆕 Análise corporal via URL presigned (Backblaze B2).\nO servidor descarrega o vídeo — Vercel envia apenas JSON (~1 KB).\nEndpoint: POST /analyze/body/url",
+      "item": [
+        {
+          "name": "Analyze Body URL - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/body/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "body", "url"]
+            },
+            "description": "Análise corporal via URL (sem AI)."
+          }
+        },
+        {
+          "name": "Analyze Body URL + AI (PT) - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": true,\n  \"language\": \"pt\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/body/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "body", "url"]
+            },
+            "description": "Análise corporal via URL COM AI em Português."
+          }
+        },
+        {
+          "name": "Analyze Body URL + Trim - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"trim_start_sec\": 1.0,\n  \"trim_end_sec\": 6.0\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/body/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "body", "url"]
+            },
+            "description": "Análise corporal via URL com trim (corta entre 1s e 6s)."
+          }
+        },
+        {
+          "name": "Analyze Body URL - WebM Transcode - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/webm\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/body/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "body", "url"]
+            },
+            "description": "Teste de transcode WebM → MP4 via URL. Substituir test_video_url por uma URL de ficheiro .webm."
           }
         }
       ]

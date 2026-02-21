@@ -2,7 +2,7 @@
 
 from enum import Enum
 from typing import Optional, List
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_validator, field_validator
 
 
 class TrackingDirection(str, Enum):
@@ -287,3 +287,78 @@ class BodyAnalysisResponse(BaseModel):
     ai_analysis: Optional[AIAnalysis] = Field(None, description="AI-powered exercise analysis: exercise ID, rep count, form score, coaching feedback")
     
     error: Optional[str] = Field(None, description="Error message if processing failed")
+
+
+# ============================================================
+# URL-based Analysis Request Models (Backblaze B2 flow)
+# ============================================================
+
+ALLOWED_CONTENT_TYPES = {
+    "video/mp4",
+    "video/quicktime",
+    "video/webm",
+    "video/x-msvideo",
+    "video/x-matroska",
+    "video/3gpp",
+    "video/mp2t",
+}
+
+
+class AnalyzeFullUrlRequest(BaseModel):
+    """Request model for /analyze/full/url — accepts a presigned video URL."""
+    video_url: str = Field(..., description="Presigned S3/B2 download URL for the video")
+    content_type: str = Field(default="video/mp4", description="MIME type of the video")
+    seed_x: float = Field(..., ge=0, le=100, description="Normalized X position of barbell (0–100, % of width)")
+    seed_y: float = Field(..., ge=0, le=100, description="Normalized Y position of barbell (0–100, % of height)")
+    seed_frame: int = Field(default=0, ge=0, description="Frame index where the seed point was selected")
+    show_angles: bool = Field(default=True, description="Overlay joint angles on the output video")
+    max_duration_sec: float = Field(default=30, gt=0, le=30, description="Maximum video duration to process (seconds)")
+    auto_detect: bool = Field(default=True, description="Auto-detect barbell plate center")
+    enable_ai: bool = Field(default=False, description="Enable AI exercise analysis")
+    language: str = Field(default="en", description="Language for AI analysis output (en, pt, es, fr, de, it)")
+    trim_start_sec: Optional[float] = Field(default=None, description="Start of trim range (seconds)")
+    trim_end_sec: Optional[float] = Field(default=None, description="End of trim range (seconds)")
+
+    @field_validator("content_type")
+    @classmethod
+    def validate_content_type(cls, v: str) -> str:
+        if v not in ALLOWED_CONTENT_TYPES:
+            raise ValueError(f"Unsupported content type: {v}. Allowed: {', '.join(sorted(ALLOWED_CONTENT_TYPES))}")
+        return v
+
+    @model_validator(mode="after")
+    def validate_trim_range(self):
+        if self.trim_start_sec is not None and self.trim_end_sec is not None:
+            if self.trim_end_sec <= self.trim_start_sec:
+                raise ValueError("trim_end_sec must be > trim_start_sec")
+        elif (self.trim_start_sec is None) != (self.trim_end_sec is None):
+            raise ValueError("Both trim_start_sec and trim_end_sec must be provided together, or both omitted")
+        return self
+
+
+class AnalyzeBodyUrlRequest(BaseModel):
+    """Request model for /analyze/body/url — accepts a presigned video URL."""
+    video_url: str = Field(..., description="Presigned S3/B2 download URL for the video")
+    content_type: str = Field(default="video/mp4", description="MIME type of the video")
+    show_angles: bool = Field(default=True, description="Overlay joint angles on the output video")
+    max_duration_sec: float = Field(default=30, gt=0, le=30, description="Maximum video duration to process (seconds)")
+    enable_ai: bool = Field(default=False, description="Enable AI exercise analysis")
+    language: str = Field(default="en", description="Language for AI analysis output (en, pt, es, fr, de, it)")
+    trim_start_sec: Optional[float] = Field(default=None, description="Start of trim range (seconds)")
+    trim_end_sec: Optional[float] = Field(default=None, description="End of trim range (seconds)")
+
+    @field_validator("content_type")
+    @classmethod
+    def validate_content_type(cls, v: str) -> str:
+        if v not in ALLOWED_CONTENT_TYPES:
+            raise ValueError(f"Unsupported content type: {v}. Allowed: {', '.join(sorted(ALLOWED_CONTENT_TYPES))}")
+        return v
+
+    @model_validator(mode="after")
+    def validate_trim_range(self):
+        if self.trim_start_sec is not None and self.trim_end_sec is not None:
+            if self.trim_end_sec <= self.trim_start_sec:
+                raise ValueError("trim_end_sec must be > trim_start_sec")
+        elif (self.trim_start_sec is None) != (self.trim_end_sec is None):
+            raise ValueError("Both trim_start_sec and trim_end_sec must be provided together, or both omitted")
+        return self

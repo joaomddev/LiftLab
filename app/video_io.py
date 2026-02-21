@@ -8,6 +8,7 @@ from typing import Tuple, Optional, Generator
 from dataclasses import dataclass
 
 import cv2
+import httpx
 import numpy as np
 
 
@@ -538,5 +539,211 @@ def compress_if_needed(input_path: str, max_size_bytes: int = 100 * 1024 * 1024)
         except Exception:
             pass
         return input_path  # compression failed — return original (will hit size check)
+
+    return out_path
+
+
+# ============================================================
+# URL-based video download, trim, and transcode
+# ============================================================
+
+CONTENT_TYPE_TO_EXT = {
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/webm": ".webm",
+    "video/x-msvideo": ".avi",
+    "video/x-matroska": ".mkv",
+    "video/3gpp": ".3gp",
+    "video/mp2t": ".ts",
+}
+
+
+async def download_video_from_url(
+    video_url: str,
+    content_type: str = "video/mp4",
+    max_size_bytes: int = 500 * 1024 * 1024,
+    timeout_sec: float = 120.0,
+) -> str:
+    """
+    Download a video from a presigned URL to a temporary file.
+
+    Args:
+        video_url:      Presigned S3/B2 URL (GET, no auth headers needed).
+        content_type:   MIME type — used to choose the temp file extension.
+        max_size_bytes: Hard limit; raises HTTPException(400) if exceeded.
+        timeout_sec:    Total HTTP timeout for the download.
+
+    Returns:
+        Absolute path to the downloaded temp file.  Caller must delete it.
+
+    Raises:
+        fastapi.HTTPException on download failure, timeout, or oversized file.
+    """
+    from fastapi import HTTPException  # local import to avoid circular dep
+
+    suffix = CONTENT_TYPE_TO_EXT.get(content_type, ".mp4")
+
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout_sec, connect=30.0),
+            follow_redirects=True,
+        ) as client:
+            async with client.stream("GET", video_url) as response:
+                if response.status_code != 200:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Failed to download video from URL: HTTP {response.status_code}",
+                    )
+
+                # Check Content-Length header when available
+                content_length = response.headers.get("content-length")
+                if content_length and int(content_length) > max_size_bytes:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Video exceeds {max_size_bytes // (1024 * 1024)} MB limit",
+                    )
+
+                # Stream to a temp file, enforcing the size limit as we go
+                fd, tmp_path = tempfile.mkstemp(suffix=suffix)
+                try:
+                    total = 0
+                    async for chunk in response.aiter_bytes(chunk_size=65_536):
+                        total += len(chunk)
+                        if total > max_size_bytes:
+                            os.close(fd)
+                            os.unlink(tmp_path)
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"Video exceeds {max_size_bytes // (1024 * 1024)} MB limit",
+                            )
+                        os.write(fd, chunk)
+                finally:
+                    os.close(fd)
+
+                return tmp_path
+
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Video download timeout")
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to download video from URL: {exc}",
+        )
+
+
+def trim_video(input_path: str, start_sec: float, end_sec: float) -> str:
+    """
+    Trim a video to [start_sec, end_sec] using ffmpeg (stream copy, fast).
+
+    Returns the path to a new temp file with the trimmed segment.
+    The caller is responsible for deleting it.
+
+    Raises:
+        VideoWriteError if ffmpeg is missing or fails.
+    """
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is None:
+        raise VideoWriteError("ffmpeg not found — cannot trim video")
+
+    fd, out_path = tempfile.mkstemp(suffix=".mp4")
+    os.close(fd)
+
+    duration = end_sec - start_sec
+
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-ss", str(start_sec),
+        "-i", input_path,
+        "-t", str(duration),
+        "-c", "copy",           # stream copy — no re-encode, very fast
+        "-movflags", "+faststart",
+        "-avoid_negative_ts", "make_zero",
+        out_path,
+    ]
+
+    try:
+        result = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        try:
+            os.unlink(out_path)
+        except Exception:
+            pass
+        raise VideoWriteError("ffmpeg timed out during trim")
+
+    if result.returncode != 0:
+        stderr_text = result.stderr.decode("utf-8", errors="replace")[-2000:]
+        try:
+            os.unlink(out_path)
+        except Exception:
+            pass
+        raise VideoWriteError(f"ffmpeg trim failed (exit {result.returncode}):\n{stderr_text}")
+
+    return out_path
+
+
+def transcode_webm_to_mp4(input_path: str) -> str:
+    """
+    Transcode a WebM (VP8/VP9) file to H.264 MP4 for OpenCV compatibility.
+
+    Returns the path to a new temp MP4 file.
+    The caller is responsible for deleting it.
+
+    Raises:
+        VideoWriteError if ffmpeg is missing or fails.
+    """
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is None:
+        raise VideoWriteError("ffmpeg not found — cannot transcode WebM to MP4")
+
+    fd, out_path = tempfile.mkstemp(suffix=".mp4")
+    os.close(fd)
+
+    max_dimension = int(os.getenv("MAX_VIDEO_DIMENSION", "1080"))
+    scale_filter = (
+        f"scale='if(gt(iw,ih),min(iw,{max_dimension}),-2):"
+        f"if(gt(iw,ih),-2,min(ih,{max_dimension}))'"
+    )
+
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-i", input_path,
+        "-vf", scale_filter,
+        "-c:v", "libx264",
+        "-profile:v", "baseline",
+        "-level", "3.1",
+        "-pix_fmt", "yuv420p",
+        "-preset", "fast",
+        "-crf", "23",
+        "-an",
+        "-movflags", "+faststart",
+        out_path,
+    ]
+
+    try:
+        result = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        try:
+            os.unlink(out_path)
+        except Exception:
+            pass
+        raise VideoWriteError("ffmpeg timed out during WebM → MP4 transcode")
+
+    if result.returncode != 0:
+        stderr_text = result.stderr.decode("utf-8", errors="replace")[-2000:]
+        try:
+            os.unlink(out_path)
+        except Exception:
+            pass
+        raise VideoWriteError(
+            f"ffmpeg transcode failed (exit {result.returncode}):\n{stderr_text}"
+        )
 
     return out_path

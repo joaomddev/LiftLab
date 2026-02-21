@@ -18,13 +18,17 @@ logger = logging.getLogger(__name__)
 
 from .models import (
     HealthResponse, PoseAngles, Skeleton3D, Landmark3D, SkeletonBone,
-    FullAnalysisResponse, BodyAnalysisResponse, AIAnalysis, RepAnalysis
+    FullAnalysisResponse, BodyAnalysisResponse, AIAnalysis, RepAnalysis,
+    AnalyzeFullUrlRequest, AnalyzeBodyUrlRequest,
 )
 from .processing import OUTPUT_DIR, cleanup_old_files
 from .detection import find_circle_at_point
 from .pose import process_full_analysis_video, process_body_analysis_video
 from .tracker import BarbellTracker, TrackerType
-from .video_io import validate_video_file, downscale_if_needed, compress_if_needed
+from .video_io import (
+    validate_video_file, downscale_if_needed, compress_if_needed,
+    download_video_from_url, trim_video, transcode_webm_to_mp4,
+)
 from .ai_analysis import prepare_analysis_payload, analyze_with_ai, extract_key_frames
 
 
@@ -689,6 +693,449 @@ async def analyze_body(
                 os.unlink(compressed_path)
             except Exception:
                 pass
+
+
+# ============================================================
+# HELPER: convert stats → Pydantic skeleton frames
+# ============================================================
+
+def _build_skeleton_frames(stats: dict) -> list:
+    """Convert raw skeleton frame dicts into Pydantic Skeleton3D models."""
+    skeleton_frames_models = []
+    for sf in stats.get("skeleton_frames", []):
+        landmarks_3d = [
+            Landmark3D(
+                name=lm["name"],
+                index=lm["index"],
+                x=lm["x"],
+                y=lm["y"],
+                z=lm["z"],
+                visibility=lm["visibility"],
+                pixel_x=lm["pixel_x"],
+                pixel_y=lm["pixel_y"],
+                world_x=lm.get("world_x"),
+                world_y=lm.get("world_y"),
+                world_z=lm.get("world_z"),
+            )
+            for lm in sf.get("landmarks", [])
+        ]
+        bones = [
+            SkeletonBone(
+                start_index=b["start_index"],
+                end_index=b["end_index"],
+                start_name=b["start_name"],
+                end_name=b["end_name"],
+            )
+            for b in sf.get("bones", [])
+        ]
+        skeleton_frames_models.append(
+            Skeleton3D(
+                landmarks=landmarks_3d,
+                bones=bones,
+                frame_width=sf.get("frame_width", 0),
+                frame_height=sf.get("frame_height", 0),
+            )
+        )
+    return skeleton_frames_models
+
+
+async def _run_ai_analysis(
+    stats: dict,
+    enable_ai: bool,
+    language: str,
+    video_path: str,
+    tracking_metrics: Optional[dict] = None,
+    tracking_success: bool = False,
+) -> Optional[AIAnalysis]:
+    """Run AI analysis if enabled and enough data is available."""
+    angles_count = len(stats.get("all_angles", []))
+    logger.info("AI check: enable_ai=%s, all_angles_count=%d, language=%s", enable_ai, angles_count, language)
+    if not (enable_ai and stats.get("all_angles") and angles_count > 5):
+        return None
+
+    try:
+        landmark_data = [sf.get("landmarks", []) for sf in stats.get("skeleton_frames", [])]
+
+        ai_payload = prepare_analysis_payload(
+            all_angles=stats["all_angles"],
+            all_landmarks=landmark_data,
+            fps=stats.get("fps", 30),
+            duration_sec=stats.get("duration_sec", 0),
+            tracking_data=tracking_metrics if tracking_success else None,
+        )
+
+        vision_frames = await asyncio.get_event_loop().run_in_executor(
+            _executor, lambda: extract_key_frames(video_path, num_frames=6, max_dimension=512)
+        )
+
+        raw_ai = await analyze_with_ai(ai_payload, language=language, video_frames=vision_frames)
+        logger.info("AI raw result: %s (vision_frames=%d)", "received" if raw_ai else "None", len(vision_frames))
+        if not raw_ai:
+            return None
+
+        reps_models = []
+        for r in raw_ai.get("reps", []):
+            reps_models.append(RepAnalysis(
+                rep_number=r.get("rep_number", 0),
+                start_frame=r.get("start_frame"),
+                end_frame=r.get("end_frame"),
+                phase_eccentric_frames=r.get("phase_eccentric_frames"),
+                phase_concentric_frames=r.get("phase_concentric_frames"),
+                min_knee_angle=r.get("min_knee_angle"),
+                min_hip_angle=r.get("min_hip_angle"),
+                rom_degrees=r.get("rom_degrees"),
+                form_score=r.get("form_score"),
+                notes=r.get("notes", []),
+            ))
+        return AIAnalysis(
+            exercise=raw_ai.get("exercise"),
+            exercise_en=raw_ai.get("exercise_en"),
+            confidence=raw_ai.get("confidence"),
+            total_reps=raw_ai.get("total_reps"),
+            duration_sec=raw_ai.get("duration_sec"),
+            tempo_avg_sec=raw_ai.get("tempo_avg_sec"),
+            overall_score=raw_ai.get("overall_score"),
+            overall_notes=raw_ai.get("overall_notes"),
+            reps=reps_models,
+            strengths=raw_ai.get("strengths", []),
+            improvements=raw_ai.get("improvements", []),
+            safety_flags=raw_ai.get("safety_flags", []),
+        )
+    except Exception as e:
+        logger.warning("AI analysis failed (non-fatal): %s", e)
+        return None
+
+
+# ============================================================
+# HELPER: prepare a downloaded video for processing
+# (trim → transcode → compress)
+# ============================================================
+
+async def _prepare_downloaded_video(
+    temp_path: str,
+    content_type: str,
+    trim_start_sec: Optional[float],
+    trim_end_sec: Optional[float],
+) -> tuple:
+    """
+    Trim, transcode, and compress a downloaded video.
+
+    Returns (final_path, list_of_extra_temp_files_to_clean).
+    """
+    extra_temps: list[str] = []
+
+    # 1. Trim
+    if trim_start_sec is not None and trim_end_sec is not None:
+        trimmed = await asyncio.get_event_loop().run_in_executor(
+            _executor, lambda: trim_video(temp_path, trim_start_sec, trim_end_sec)
+        )
+        extra_temps.append(trimmed)
+        temp_path = trimmed
+
+    # 2. Transcode WebM → H.264 MP4
+    if content_type == "video/webm":
+        transcoded = await asyncio.get_event_loop().run_in_executor(
+            _executor, lambda: transcode_webm_to_mp4(temp_path)
+        )
+        extra_temps.append(transcoded)
+        temp_path = transcoded
+
+    # 3. Compress if still too large (>100 MB)
+    _PROCESS_SIZE_LIMIT = 100 * 1024 * 1024
+    compressed = await asyncio.get_event_loop().run_in_executor(
+        _executor, lambda: compress_if_needed(temp_path, _PROCESS_SIZE_LIMIT)
+    )
+    if compressed != temp_path:
+        extra_temps.append(compressed)
+        temp_path = compressed
+
+    return temp_path, extra_temps
+
+
+# ============================================================
+# ANALYZE FULL/URL - URL-based Barbell Tracking + Pose
+# ============================================================
+
+@app.post("/analyze/full/url", response_model=FullAnalysisResponse, tags=["Analysis (URL)"])
+async def analyze_full_url(
+    request: AnalyzeFullUrlRequest,
+    background_tasks: BackgroundTasks,
+):
+    """
+    🔥 **ANÁLISE COMPLETA (URL)** — Same as `/analyze/full` but accepts a
+    presigned **video URL** (Backblaze B2) instead of a multipart upload.
+
+    The server downloads the video itself — Vercel only forwards a lightweight
+    JSON body (~1 KB) with the URL and parameters.
+    """
+    downloaded_path: Optional[str] = None
+    extra_temps: list[str] = []
+
+    try:
+        # 1. Download video from the presigned URL
+        downloaded_path = await download_video_from_url(
+            request.video_url,
+            content_type=request.content_type,
+            max_size_bytes=MAX_FILE_SIZE,
+        )
+
+        # 2. Trim / transcode / compress
+        video_to_process, extra_temps = await _prepare_downloaded_video(
+            downloaded_path,
+            request.content_type,
+            request.trim_start_sec,
+            request.trim_end_sec,
+        )
+
+        # 3. Validate
+        is_valid, message, video_info = validate_video_file(
+            video_to_process, max_duration_sec=request.max_duration_sec
+        )
+        if not is_valid or video_info is None:
+            raise HTTPException(status_code=400, detail=f"Vídeo inválido: {message}")
+
+        # 4. Process (same logic as /analyze/full)
+        seed_x = request.seed_x
+        seed_y = request.seed_y
+        seed_frame = request.seed_frame
+        auto_detect = request.auto_detect
+        show_angles = request.show_angles
+        max_duration_sec = request.max_duration_sec
+
+        def _run_full_analysis():
+            _input_path = downscale_if_needed(video_to_process)
+            _scaled = _input_path != video_to_process
+            try:
+                _cap = cv2.VideoCapture(_input_path)
+                _vid_w = int(_cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                _vid_h = int(_cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                _cap.release()
+                _seed_px_x = int(round(seed_x / 100.0 * _vid_w))
+                _seed_px_y = int(round(seed_y / 100.0 * _vid_h))
+
+                _final_seed_x = _seed_px_x
+                _final_seed_y = _seed_px_y
+                _detected_radius = None
+
+                if auto_detect:
+                    cap = cv2.VideoCapture(_input_path)
+                    try:
+                        cap.set(cv2.CAP_PROP_POS_FRAMES, seed_frame)
+                        ret, frame = cap.read()
+                        if ret and frame is not None:
+                            detected = find_circle_at_point(frame, _seed_px_x, _seed_px_y)
+                            if detected:
+                                _final_seed_x = detected.center_x
+                                _final_seed_y = detected.center_y
+                                _detected_radius = detected.radius
+                    finally:
+                        cap.release()
+
+                tracker = BarbellTracker(
+                    tracker_type=TrackerType.CSRT,
+                    roi_size=120,
+                    confidence_threshold=0.3,
+                    use_refinement=True,
+                    smoothing=True,
+                    smoothing_window=5,
+                )
+                _tracking_result = tracker.track_bidirectional(
+                    _input_path, video_info,
+                    _final_seed_x, _final_seed_y, seed_frame,
+                )
+                _tracking_success = _tracking_result.success and len(_tracking_result.valid_points) >= 2
+
+                _output_filename = f"full_{uuid.uuid4().hex[:8]}.mp4"
+                _output_path = str(OUTPUT_DIR / _output_filename)
+                _stats = process_full_analysis_video(
+                    input_path=_input_path,
+                    output_path=_output_path,
+                    tracking_result=_tracking_result if _tracking_success else None,
+                    show_angles=show_angles,
+                    max_duration_sec=max_duration_sec,
+                )
+                return (
+                    _final_seed_x, _final_seed_y, _detected_radius,
+                    _tracking_result, _tracking_success,
+                    _output_filename, _stats,
+                )
+            finally:
+                if _scaled:
+                    try:
+                        os.unlink(_input_path)
+                    except Exception:
+                        pass
+
+        loop = asyncio.get_event_loop()
+        async with _get_semaphore():
+            try:
+                (
+                    final_seed_x, final_seed_y, detected_radius,
+                    tracking_result, tracking_success,
+                    output_filename, stats,
+                ) = await asyncio.wait_for(
+                    loop.run_in_executor(_executor, _run_full_analysis),
+                    timeout=PROCESSING_TIMEOUT_SEC,
+                )
+            except asyncio.TimeoutError:
+                raise HTTPException(status_code=504, detail="Processing timeout")
+
+        video_url = f"/download/{output_filename}"
+        avg_angles = PoseAngles(**stats["average_angles"]) if stats.get("average_angles") else None
+        tracking_metrics = stats.get("tracking_metrics", {})
+        skeleton_frames_models = _build_skeleton_frames(stats)
+        background_tasks.add_task(cleanup_old_files, OUTPUT_DIR, 1.0)
+
+        ai_result = await _run_ai_analysis(
+            stats, request.enable_ai, request.language,
+            video_to_process,
+            tracking_metrics=tracking_metrics,
+            tracking_success=tracking_success,
+        )
+
+        return FullAnalysisResponse(
+            success=True,
+            message=f"Analysis complete! Tracking: {'✓' if tracking_success else '✗'}, Pose: {stats['pose_detection_rate']:.0f}%",
+            video_url=video_url,
+            tracking_success=tracking_success,
+            auto_detected=detected_radius is not None if auto_detect else None,
+            detected_center_x=final_seed_x if detected_radius else None,
+            detected_center_y=final_seed_y if detected_radius else None,
+            detected_radius=detected_radius,
+            total_travel_px=tracking_metrics.get("total_travel_px"),
+            max_vertical_displacement_px=tracking_metrics.get("max_vertical_displacement_px"),
+            max_horizontal_displacement_px=tracking_metrics.get("max_horizontal_displacement_px"),
+            frames_processed=stats["frames_processed"],
+            frames_with_pose=stats["frames_with_pose"],
+            pose_detection_rate=stats["pose_detection_rate"],
+            duration_sec=stats["duration_sec"],
+            average_angles=avg_angles,
+            skeleton_frames=skeleton_frames_models,
+            ai_analysis=ai_result,
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Processing error: {str(e)}")
+    finally:
+        for p in [downloaded_path, *extra_temps]:
+            if p and os.path.exists(p):
+                try:
+                    os.unlink(p)
+                except Exception:
+                    pass
+
+
+# ============================================================
+# ANALYZE BODY/URL - URL-based Full Body Pose (No Barbell)
+# ============================================================
+
+@app.post("/analyze/body/url", response_model=BodyAnalysisResponse, tags=["Analysis (URL)"])
+async def analyze_body_url(
+    request: AnalyzeBodyUrlRequest,
+    background_tasks: BackgroundTasks,
+):
+    """
+    🦴 **ANÁLISE CORPORAL (URL)** — Same as `/analyze/body` but accepts a
+    presigned **video URL** (Backblaze B2) instead of a multipart upload.
+
+    The server downloads the video itself — Vercel only forwards a lightweight
+    JSON body (~1 KB) with the URL and parameters.
+    """
+    downloaded_path: Optional[str] = None
+    extra_temps: list[str] = []
+
+    try:
+        # 1. Download
+        downloaded_path = await download_video_from_url(
+            request.video_url,
+            content_type=request.content_type,
+            max_size_bytes=MAX_FILE_SIZE,
+        )
+
+        # 2. Trim / transcode / compress
+        video_to_process, extra_temps = await _prepare_downloaded_video(
+            downloaded_path,
+            request.content_type,
+            request.trim_start_sec,
+            request.trim_end_sec,
+        )
+
+        # 3. Validate
+        is_valid, message, video_info = validate_video_file(
+            video_to_process, max_duration_sec=request.max_duration_sec
+        )
+        if not is_valid or video_info is None:
+            raise HTTPException(status_code=400, detail=f"Vídeo inválido: {message}")
+
+        # 4. Process (same logic as /analyze/body)
+        show_angles = request.show_angles
+        max_duration_sec = request.max_duration_sec
+
+        def _run_body_analysis():
+            _input_path = downscale_if_needed(video_to_process)
+            _scaled = _input_path != video_to_process
+            try:
+                _output_filename = f"body_{uuid.uuid4().hex[:8]}.mp4"
+                _output_path = str(OUTPUT_DIR / _output_filename)
+                _stats = process_body_analysis_video(
+                    input_path=_input_path,
+                    output_path=_output_path,
+                    show_angles=show_angles,
+                    max_duration_sec=max_duration_sec,
+                )
+                return _output_filename, _stats
+            finally:
+                if _scaled:
+                    try:
+                        os.unlink(_input_path)
+                    except Exception:
+                        pass
+
+        loop = asyncio.get_event_loop()
+        async with _get_semaphore():
+            try:
+                output_filename, stats = await asyncio.wait_for(
+                    loop.run_in_executor(_executor, _run_body_analysis),
+                    timeout=PROCESSING_TIMEOUT_SEC,
+                )
+            except asyncio.TimeoutError:
+                raise HTTPException(status_code=504, detail="Processing timeout")
+
+        video_url = f"/download/{output_filename}"
+        avg_angles = PoseAngles(**stats["average_angles"]) if stats.get("average_angles") else None
+        skeleton_frames_models = _build_skeleton_frames(stats)
+        background_tasks.add_task(cleanup_old_files, OUTPUT_DIR, 1.0)
+
+        ai_result = await _run_ai_analysis(
+            stats, request.enable_ai, request.language, video_to_process,
+        )
+
+        return BodyAnalysisResponse(
+            success=True,
+            message=f"Body analysis complete! Pose detected in {stats['pose_detection_rate']:.0f}% of frames",
+            video_url=video_url,
+            frames_processed=stats["frames_processed"],
+            frames_with_pose=stats["frames_with_pose"],
+            pose_detection_rate=stats["pose_detection_rate"],
+            duration_sec=stats["duration_sec"],
+            average_angles=avg_angles,
+            skeleton_frames=skeleton_frames_models,
+            ai_analysis=ai_result,
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Processing error: {str(e)}")
+    finally:
+        for p in [downloaded_path, *extra_temps]:
+            if p and os.path.exists(p):
+                try:
+                    os.unlink(p)
+                except Exception:
+                    pass
 
 
 # ============================================================
