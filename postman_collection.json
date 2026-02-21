@@ -1,8 +1,8 @@
 ﻿{
   "info": {
     "_postman_id": "athlifyr-api-v2",
-    "name": "Athlifyr Video Analysis API v2.2",
-    "description": "API para análise de vídeos de fitness com tracking de barra, pose estimation e análise AI.\n\nv2.2 — Novos endpoints URL-based (/analyze/full/url e /analyze/body/url) para fluxo Backblaze B2.\nv2.1 — Adicionados parâmetros enable_ai e language para análise inteligente com OpenAI GPT.",
+    "name": "Athlifyr Video Analysis API v2.3",
+    "description": "API para análise de vídeos de fitness com tracking de barra, pose estimation e análise AI.\n\nv2.3 — seed_x/seed_y normalizados (0–1), result_upload_url para PUT do vídeo processado para B2.\nv2.2 — Novos endpoints URL-based (/analyze/full/url e /analyze/body/url) para fluxo Backblaze B2.\nv2.1 — Adicionados parâmetros enable_ai e language para análise inteligente com OpenAI GPT.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -220,7 +220,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\"\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 0.52,\n  \"seed_y\": 0.38,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {
@@ -240,7 +240,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": true,\n  \"language\": \"pt\"\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 0.52,\n  \"seed_y\": 0.38,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": true,\n  \"language\": \"pt\",\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {
@@ -260,7 +260,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 50,\n  \"seed_y\": 60,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"trim_start_sec\": 2.0,\n  \"trim_end_sec\": 8.0\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"seed_x\": 0.52,\n  \"seed_y\": 0.38,\n  \"seed_frame\": 0,\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"auto_detect\": true,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"trim_start_sec\": 2.0,\n  \"trim_end_sec\": 8.0,\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {
@@ -286,7 +286,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\"\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {
@@ -306,7 +306,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": true,\n  \"language\": \"pt\"\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": true,\n  \"language\": \"pt\",\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {
@@ -326,7 +326,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"trim_start_sec\": 1.0,\n  \"trim_end_sec\": 6.0\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"trim_start_sec\": 1.0,\n  \"trim_end_sec\": 6.0,\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {
@@ -346,7 +346,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/webm\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\"\n}",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/webm\",\n  \"show_angles\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"result_upload_url\": null\n}",
               "options": { "raw": { "language": "json" } }
             },
             "url": {

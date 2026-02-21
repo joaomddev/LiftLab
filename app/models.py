@@ -240,6 +240,7 @@ class FullAnalysisResponse(BaseModel):
     success: bool = Field(..., description="Whether processing was successful")
     message: str = Field(..., description="Status message")
     video_url: Optional[str] = Field(None, description="URL to download processed video")
+    video_uploaded_to_b2: Optional[bool] = Field(None, description="Whether the processed video was uploaded to B2")
     
     # Tracking info
     tracking_success: bool = Field(default=False, description="Whether barbell tracking succeeded")
@@ -272,6 +273,7 @@ class BodyAnalysisResponse(BaseModel):
     success: bool = Field(..., description="Whether processing was successful")
     message: str = Field(..., description="Status message")
     video_url: Optional[str] = Field(None, description="URL to download processed video")
+    video_uploaded_to_b2: Optional[bool] = Field(None, description="Whether the processed video was uploaded to B2")
     
     # Pose info
     frames_processed: int = Field(default=0, description="Total frames processed")
@@ -308,8 +310,8 @@ class AnalyzeFullUrlRequest(BaseModel):
     """Request model for /analyze/full/url — accepts a presigned video URL."""
     video_url: str = Field(..., description="Presigned S3/B2 download URL for the video")
     content_type: str = Field(default="video/mp4", description="MIME type of the video")
-    seed_x: float = Field(..., ge=0, le=100, description="Normalized X position of barbell (0–100, % of width)")
-    seed_y: float = Field(..., ge=0, le=100, description="Normalized Y position of barbell (0–100, % of height)")
+    seed_x: float = Field(..., ge=0, le=1, description="Normalized X position of barbell (0–1)")
+    seed_y: float = Field(..., ge=0, le=1, description="Normalized Y position of barbell (0–1)")
     seed_frame: int = Field(default=0, ge=0, description="Frame index where the seed point was selected")
     show_angles: bool = Field(default=True, description="Overlay joint angles on the output video")
     max_duration_sec: float = Field(default=30, gt=0, le=30, description="Maximum video duration to process (seconds)")
@@ -318,6 +320,7 @@ class AnalyzeFullUrlRequest(BaseModel):
     language: str = Field(default="en", description="Language for AI analysis output (en, pt, es, fr, de, it)")
     trim_start_sec: Optional[float] = Field(default=None, description="Start of trim range (seconds)")
     trim_end_sec: Optional[float] = Field(default=None, description="End of trim range (seconds)")
+    result_upload_url: Optional[str] = Field(default=None, description="Presigned PUT URL where Railway should upload the processed video")
 
     @field_validator("content_type")
     @classmethod
@@ -346,6 +349,7 @@ class AnalyzeBodyUrlRequest(BaseModel):
     language: str = Field(default="en", description="Language for AI analysis output (en, pt, es, fr, de, it)")
     trim_start_sec: Optional[float] = Field(default=None, description="Start of trim range (seconds)")
     trim_end_sec: Optional[float] = Field(default=None, description="End of trim range (seconds)")
+    result_upload_url: Optional[str] = Field(default=None, description="Presigned PUT URL where Railway should upload the processed video")
 
     @field_validator("content_type")
     @classmethod

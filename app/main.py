@@ -28,6 +28,7 @@ from .tracker import BarbellTracker, TrackerType
 from .video_io import (
     validate_video_file, downscale_if_needed, compress_if_needed,
     download_video_from_url, trim_video, transcode_webm_to_mp4,
+    upload_result_to_b2,
 )
 from .ai_analysis import prepare_analysis_payload, analyze_with_ai, extract_key_frames
 
@@ -895,8 +896,9 @@ async def analyze_full_url(
             raise HTTPException(status_code=400, detail=f"Vídeo inválido: {message}")
 
         # 4. Process (same logic as /analyze/full)
-        seed_x = request.seed_x
-        seed_y = request.seed_y
+        # Convert normalized 0–1 seed to percentage 0–100 (internal format)
+        seed_x = request.seed_x * 100.0
+        seed_y = request.seed_y * 100.0
         seed_frame = request.seed_frame
         auto_detect = request.auto_detect
         show_angles = request.show_angles
@@ -993,10 +995,17 @@ async def analyze_full_url(
             tracking_success=tracking_success,
         )
 
+        # Upload processed video to B2 if a presigned PUT URL was provided
+        b2_uploaded: Optional[bool] = None
+        if request.result_upload_url:
+            output_path = str(OUTPUT_DIR / output_filename)
+            b2_uploaded = await upload_result_to_b2(output_path, request.result_upload_url)
+
         return FullAnalysisResponse(
             success=True,
             message=f"Analysis complete! Tracking: {'✓' if tracking_success else '✗'}, Pose: {stats['pose_detection_rate']:.0f}%",
             video_url=video_url,
+            video_uploaded_to_b2=b2_uploaded,
             tracking_success=tracking_success,
             auto_detected=detected_radius is not None if auto_detect else None,
             detected_center_x=final_seed_x if detected_radius else None,
@@ -1112,10 +1121,17 @@ async def analyze_body_url(
             stats, request.enable_ai, request.language, video_to_process,
         )
 
+        # Upload processed video to B2 if a presigned PUT URL was provided
+        b2_uploaded: Optional[bool] = None
+        if request.result_upload_url:
+            output_path = str(OUTPUT_DIR / output_filename)
+            b2_uploaded = await upload_result_to_b2(output_path, request.result_upload_url)
+
         return BodyAnalysisResponse(
             success=True,
             message=f"Body analysis complete! Pose detected in {stats['pose_detection_rate']:.0f}% of frames",
             video_url=video_url,
+            video_uploaded_to_b2=b2_uploaded,
             frames_processed=stats["frames_processed"],
             frames_with_pose=stats["frames_with_pose"],
             pose_detection_rate=stats["pose_detection_rate"],

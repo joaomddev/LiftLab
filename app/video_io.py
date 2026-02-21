@@ -747,3 +747,39 @@ def transcode_webm_to_mp4(input_path: str) -> str:
         )
 
     return out_path
+
+
+# ============================================================
+# Upload processed result video to B2 via presigned PUT URL
+# ============================================================
+
+async def upload_result_to_b2(file_path: str, upload_url: str, timeout: float = 120.0) -> bool:
+    """
+    Upload a processed video to Backblaze B2 using a presigned PUT URL.
+
+    Returns True if upload succeeded, False otherwise.
+    """
+    import logging
+    _logger = logging.getLogger(__name__)
+    try:
+        file_size = os.path.getsize(file_path)
+        _logger.info("Uploading result video to B2 (%d bytes)...", file_size)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            with open(file_path, "rb") as f:
+                response = await client.put(
+                    upload_url,
+                    content=f,
+                    headers={
+                        "Content-Type": "video/mp4",
+                        "Content-Length": str(file_size),
+                    },
+                )
+            if response.status_code in (200, 201):
+                _logger.info("Result video uploaded to B2 successfully")
+                return True
+            else:
+                _logger.warning("B2 upload failed: HTTP %d — %s", response.status_code, response.text[:500])
+                return False
+    except Exception as e:
+        _logger.warning("B2 upload failed (exception): %s", e)
+        return False
