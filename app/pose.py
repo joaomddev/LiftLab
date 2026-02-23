@@ -1635,20 +1635,138 @@ def _measure_swing_angles(landmark_frames, phases, width, height):
     return angles
 
 
+def _smooth_wrist_positions(raw_positions, window=7):
+    """
+    Smooth raw wrist positions using moving-average + linear interpolation
+    of gaps (None values).  Returns a new list of (x, y) | None with the
+    same length as *raw_positions* but much less jitter.
+    """
+    n = len(raw_positions)
+    if n == 0:
+        return raw_positions
+
+    # 1. Interpolate None gaps linearly
+    filled = list(raw_positions)
+    for i in range(n):
+        if filled[i] is not None:
+            continue
+        # find previous and next valid points
+        prev_idx = next_idx = None
+        for j in range(i - 1, -1, -1):
+            if filled[j] is not None:
+                prev_idx = j
+                break
+        for j in range(i + 1, n):
+            if raw_positions[j] is not None:
+                next_idx = j
+                break
+        if prev_idx is not None and next_idx is not None:
+            t = (i - prev_idx) / (next_idx - prev_idx)
+            px, py = filled[prev_idx]
+            nx, ny = raw_positions[next_idx]
+            filled[i] = (int(px + (nx - px) * t), int(py + (ny - py) * t))
+        elif prev_idx is not None:
+            filled[i] = filled[prev_idx]
+        elif next_idx is not None:
+            filled[i] = raw_positions[next_idx]
+
+    # 2. Moving-average smooth
+    half = window // 2
+    smoothed = [None] * n
+    for i in range(n):
+        if filled[i] is None:
+            continue
+        xs, ys = [], []
+        for j in range(max(0, i - half), min(n, i + half + 1)):
+            if filled[j] is not None:
+                xs.append(filled[j][0])
+                ys.append(filled[j][1])
+        if xs:
+            smoothed[i] = (int(sum(xs) / len(xs)), int(sum(ys) / len(ys)))
+
+    return smoothed
+
+
+def _catmull_rom_spline(points, num_interpolated=3):
+    """
+    Generate a smooth curve through *points* using Catmull-Rom interpolation.
+    Returns a list of (x, y) tuples with *num_interpolated* extra points
+    between each pair.
+    """
+    if len(points) < 2:
+        return list(points)
+    if len(points) == 2:
+        return list(points)
+
+    result = []
+    # Pad start/end so every segment has 4 control points
+    pts = [points[0]] + list(points) + [points[-1]]
+
+    for i in range(1, len(pts) - 2):
+        p0, p1, p2, p3 = pts[i - 1], pts[i], pts[i + 1], pts[i + 2]
+        result.append(p1)
+        for s in range(1, num_interpolated + 1):
+            t = s / (num_interpolated + 1)
+            t2 = t * t
+            t3 = t2 * t
+            x = 0.5 * (
+                (2 * p1[0])
+                + (-p0[0] + p2[0]) * t
+                + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2
+                + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3
+            )
+            y = 0.5 * (
+                (2 * p1[1])
+                + (-p0[1] + p2[1]) * t
+                + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2
+                + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3
+            )
+            result.append((int(x), int(y)))
+    result.append(pts[-2])
+    return result
+
+
 def _draw_hand_trail(output, wrist_positions, current_frame):
-    """Draw the wrist trail (hand path arc) on the frame."""
-    trail = []
+    """Draw a smooth wrist trail (hand path arc) on the frame.
+
+    Uses pre-smoothed wrist_positions and Catmull-Rom spline interpolation
+    for a continuous, professional-looking arc instead of raw jittery lines.
+    """
+    # Collect trail points (last ~60 raw frames)
+    trail_raw = []
     for i in range(max(0, current_frame - 60), current_frame + 1):
         if i < len(wrist_positions) and wrist_positions[i] is not None:
-            trail.append(wrist_positions[i])
+            trail_raw.append(wrist_positions[i])
 
-    if len(trail) >= 2:
-        # Glow
-        for i in range(len(trail) - 1):
-            cv2.line(output, trail[i], trail[i + 1], (30, 75, 130), 5, cv2.LINE_AA)
+    if len(trail_raw) < 2:
+        # Still draw current dot even if not enough for a line
+        if current_frame < len(wrist_positions) and wrist_positions[current_frame] is not None:
+            pt = wrist_positions[current_frame]
+            cv2.circle(output, pt, 8, (255, 255, 255), -1, cv2.LINE_AA)
+            cv2.circle(output, pt, 5, ATHLIFYR_COLOR_BGR, -1, cv2.LINE_AA)
+        return
+
+    # Sub-sample to reduce density before spline (every 2nd point keeps shape)
+    if len(trail_raw) > 8:
+        key_points = trail_raw[::2]
+        # Always include the last point (current position)
+        if key_points[-1] != trail_raw[-1]:
+            key_points.append(trail_raw[-1])
+    else:
+        key_points = trail_raw
+
+    # Generate smooth spline curve
+    smooth_curve = _catmull_rom_spline(key_points, num_interpolated=4)
+
+    if len(smooth_curve) >= 2:
+        # Convert to numpy array for cv2.polylines
+        import numpy as np
+        pts_array = np.array(smooth_curve, dtype=np.int32).reshape((-1, 1, 2))
+
+        # Glow (thicker, darker)
+        cv2.polylines(output, [pts_array], isClosed=False, color=(30, 75, 130), thickness=6, lineType=cv2.LINE_AA)
         # Main line (golden Athlifyr)
-        for i in range(len(trail) - 1):
-            cv2.line(output, trail[i], trail[i + 1], ATHLIFYR_COLOR_BGR, 2, cv2.LINE_AA)
+        cv2.polylines(output, [pts_array], isClosed=False, color=ATHLIFYR_COLOR_BGR, thickness=3, lineType=cv2.LINE_AA)
 
     # Current wrist dot
     if current_frame < len(wrist_positions) and wrist_positions[current_frame] is not None:
@@ -1806,6 +1924,12 @@ def process_golf_swing_video(
         for f in range(p["start_frame"], min(p["end_frame"] + 1, frames_processed)):
             phase_for_frame[f] = p["name"]
 
+    # Smooth wrist positions for a clean hand trail (removes jitter)
+    smooth_window = max(5, int(fps * 0.2))  # ~200ms window, adapts to FPS
+    if smooth_window % 2 == 0:
+        smooth_window += 1  # keep odd for symmetry
+    smoothed_wrist = _smooth_wrist_positions(wrist_positions, window=smooth_window)
+
     # ======== PASS 2 — render output video ========
     for i, frame in enumerate(raw_frames):
         output_frame = frame.copy()
@@ -1818,8 +1942,8 @@ def process_golf_swing_video(
                             frame_width=width, frame_height=height)
             output_frame = draw_full_body_skeleton(output_frame, pr, draw_angles=show_angles)
 
-        # Draw hand trail (golden arc)
-        _draw_hand_trail(output_frame, wrist_positions, i)
+        # Draw hand trail (golden arc) — uses smoothed positions
+        _draw_hand_trail(output_frame, smoothed_wrist, i)
 
         # Draw phase label
         if phase_for_frame[i]:
