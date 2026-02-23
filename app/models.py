@@ -367,3 +367,104 @@ class AnalyzeBodyUrlRequest(BaseModel):
         elif (self.trim_start_sec is None) != (self.trim_end_sec is None):
             raise ValueError("Both trim_start_sec and trim_end_sec must be provided together, or both omitted")
         return self
+
+
+# ============================================================
+# Golf Swing Analysis Models
+# ============================================================
+
+class AnalyzeGolfUrlRequest(BaseModel):
+    """Request model for /analyze/golf/url — golf swing analysis via presigned URL."""
+    video_url: str = Field(..., description="Presigned S3/B2 download URL for the video")
+    content_type: str = Field(default="video/mp4", description="MIME type of the video")
+    show_angles: bool = Field(default=True, description="Overlay joint angles on the output video")
+    show_body: bool = Field(default=True, description="Draw body skeleton on the video")
+    max_duration_sec: float = Field(default=30, gt=0, le=31, description="Maximum video duration to process (seconds)")
+    enable_ai: bool = Field(default=False, description="Enable AI swing analysis")
+    language: str = Field(default="en", description="Language for AI analysis output (en, pt, es, fr, de, it)")
+    trim_start_sec: Optional[float] = Field(default=None, description="Start of trim range (seconds)")
+    trim_end_sec: Optional[float] = Field(default=None, description="End of trim range (seconds)")
+    result_upload_url: Optional[str] = Field(default=None, description="Presigned PUT URL where Railway should upload the processed video")
+
+    @field_validator("content_type")
+    @classmethod
+    def validate_content_type(cls, v: str) -> str:
+        if v not in ALLOWED_CONTENT_TYPES:
+            raise ValueError(f"Unsupported content type: {v}. Allowed: {', '.join(sorted(ALLOWED_CONTENT_TYPES))}")
+        return v
+
+    @model_validator(mode="after")
+    def validate_trim_range(self):
+        if self.trim_start_sec is not None and self.trim_end_sec is not None:
+            if self.trim_end_sec <= self.trim_start_sec:
+                raise ValueError("trim_end_sec must be > trim_start_sec")
+        elif (self.trim_start_sec is None) != (self.trim_end_sec is None):
+            raise ValueError("Both trim_start_sec and trim_end_sec must be provided together, or both omitted")
+        return self
+
+
+class GolfSwingPhase(BaseModel):
+    """A single detected phase in the golf swing."""
+    name: str = Field(..., description="Phase name: address, backswing, top, downswing, impact, follow_through, finish")
+    start_frame: int = Field(..., description="Frame where this phase starts")
+    end_frame: int = Field(..., description="Frame where this phase ends")
+    duration_ms: float = Field(..., description="Phase duration in milliseconds")
+
+
+class GolfSwingAngles(BaseModel):
+    """Key angles measured during the golf swing."""
+    # Address angles
+    spine_angle_address: Optional[float] = Field(None, description="Spine tilt at address (degrees)")
+    knee_flex_address: Optional[float] = Field(None, description="Knee flexion at address (degrees)")
+    # Top of backswing
+    shoulder_turn_top: Optional[float] = Field(None, description="Shoulder rotation at top of backswing (degrees)")
+    hip_turn_top: Optional[float] = Field(None, description="Hip rotation at top of backswing (degrees)")
+    left_arm_angle_top: Optional[float] = Field(None, description="Lead arm angle at top (degrees, 180=straight)")
+    # Impact
+    spine_angle_impact: Optional[float] = Field(None, description="Spine tilt at impact (degrees)")
+    hip_turn_impact: Optional[float] = Field(None, description="Hip rotation at impact (degrees)")
+    # General
+    x_factor: Optional[float] = Field(None, description="Shoulder-hip rotation differential at top (degrees)")
+
+
+class GolfSwingMetrics(BaseModel):
+    """Computed metrics for the golf swing."""
+    tempo_ratio: Optional[float] = Field(None, description="Backswing:Downswing time ratio (ideal ~3:1)")
+    backswing_duration_ms: Optional[float] = Field(None, description="Backswing duration in ms")
+    downswing_duration_ms: Optional[float] = Field(None, description="Downswing duration in ms")
+    total_swing_duration_ms: Optional[float] = Field(None, description="Total swing time (address to finish) in ms")
+    balance_score: Optional[float] = Field(None, ge=0, le=10, description="Balance/stability score (0-10)")
+    hand_path_consistency: Optional[float] = Field(None, ge=0, le=10, description="Consistency of hand path (0-10)")
+
+
+class GolfAnalysisResponse(BaseModel):
+    """Response model for golf swing analysis."""
+    success: bool = Field(..., description="Whether processing was successful")
+    message: str = Field(..., description="Status message")
+    video_url: Optional[str] = Field(None, description="URL to download processed video")
+    video_uploaded_to_b2: Optional[bool] = Field(None, description="Whether the processed video was uploaded to B2")
+
+    # Swing detection
+    swing_detected: bool = Field(default=False, description="Whether a golf swing was detected")
+    phases: List[GolfSwingPhase] = Field(default_factory=list, description="Detected swing phases")
+
+    # Angles
+    swing_angles: Optional[GolfSwingAngles] = Field(None, description="Key swing angles at critical positions")
+
+    # Metrics
+    swing_metrics: Optional[GolfSwingMetrics] = Field(None, description="Computed swing metrics (tempo, balance)")
+
+    # Pose info (shared with other endpoints)
+    frames_processed: int = Field(default=0, description="Total frames processed")
+    frames_with_pose: int = Field(default=0, description="Frames where pose was detected")
+    pose_detection_rate: float = Field(default=0, description="Percentage of frames with pose")
+    duration_sec: float = Field(default=0, description="Video duration in seconds")
+    average_angles: Optional[PoseAngles] = Field(None, description="Average joint angles across all frames")
+
+    # 3D skeleton data
+    skeleton_frames: List[Skeleton3D] = Field(default_factory=list, description="3D skeleton data for each frame")
+
+    # AI analysis
+    ai_analysis: Optional[AIAnalysis] = Field(None, description="AI-powered swing analysis")
+
+    error: Optional[str] = Field(None, description="Error message if processing failed")

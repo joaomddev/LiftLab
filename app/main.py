@@ -20,10 +20,12 @@ from .models import (
     HealthResponse, PoseAngles, Skeleton3D, Landmark3D, SkeletonBone,
     FullAnalysisResponse, BodyAnalysisResponse, AIAnalysis, RepAnalysis,
     AnalyzeFullUrlRequest, AnalyzeBodyUrlRequest,
+    AnalyzeGolfUrlRequest, GolfAnalysisResponse, GolfSwingPhase,
+    GolfSwingAngles, GolfSwingMetrics,
 )
 from .processing import OUTPUT_DIR, cleanup_old_files
 from .detection import find_circle_at_point
-from .pose import process_full_analysis_video, process_body_analysis_video
+from .pose import process_full_analysis_video, process_body_analysis_video, process_golf_swing_video
 from .tracker import BarbellTracker, TrackerType
 from .video_io import (
     validate_video_file, downscale_if_needed, compress_if_needed,
@@ -1147,6 +1149,176 @@ async def analyze_body_url(
             message=f"Body analysis complete! Pose detected in {stats['pose_detection_rate']:.0f}% of frames",
             video_url=video_url,
             video_uploaded_to_b2=b2_uploaded,
+            frames_processed=stats["frames_processed"],
+            frames_with_pose=stats["frames_with_pose"],
+            pose_detection_rate=stats["pose_detection_rate"],
+            duration_sec=stats["duration_sec"],
+            average_angles=avg_angles,
+            skeleton_frames=skeleton_frames_models,
+            ai_analysis=ai_result,
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Processing error: {str(e)}")
+    finally:
+        for p in [downloaded_path, *extra_temps]:
+            if p and os.path.exists(p):
+                try:
+                    os.unlink(p)
+                except Exception:
+                    pass
+
+
+# ============================================================
+# ANALYZE GOLF/URL - URL-based Golf Swing Analysis
+# ============================================================
+
+@app.post("/analyze/golf/url", response_model=GolfAnalysisResponse, tags=["Analysis (URL)"])
+async def analyze_golf_url(
+    request: AnalyzeGolfUrlRequest,
+    background_tasks: BackgroundTasks,
+):
+    """
+    ⛳ **ANÁLISE DE SWING DE GOLF (URL)** — Accepts a presigned **video URL**
+    (Backblaze B2) and analyses the golf swing.
+
+    Returns:
+    - **Swing phases** detected automatically (address, backswing, top, downswing, impact, follow-through, finish)
+    - **Key angles** at critical positions (spine, knee, shoulder/hip turn, X-factor, lead arm)
+    - **Swing metrics** (tempo ratio, balance score, hand path consistency)
+    - **Hand path** trail drawn on the video (golden arc)
+    - **Body skeleton** overlay (optional via show_body)
+    - **3D skeleton data** for frontend rendering
+    """
+    downloaded_path: Optional[str] = None
+    extra_temps: list[str] = []
+
+    try:
+        # 1. Download video from the presigned URL
+        downloaded_path = await download_video_from_url(
+            request.video_url,
+            content_type=request.content_type,
+            max_size_bytes=MAX_FILE_SIZE,
+        )
+
+        # 2. Trim / transcode / compress
+        video_to_process, extra_temps = await _prepare_downloaded_video(
+            downloaded_path,
+            request.content_type,
+            request.trim_start_sec,
+            request.trim_end_sec,
+        )
+
+        # 3. Validate
+        is_valid, message, video_info = validate_video_file(
+            video_to_process, max_duration_sec=request.max_duration_sec
+        )
+        if not is_valid or video_info is None:
+            raise HTTPException(status_code=400, detail=f"Vídeo inválido: {message}")
+
+        # 4. Process golf swing
+        show_angles = request.show_angles
+        show_body = request.show_body
+        max_duration_sec = request.max_duration_sec
+
+        def _run_golf_analysis():
+            _input_path = downscale_if_needed(video_to_process)
+            _scaled = _input_path != video_to_process
+            try:
+                _output_filename = f"golf_{uuid.uuid4().hex[:8]}.mp4"
+                _output_path = str(OUTPUT_DIR / _output_filename)
+                _stats = process_golf_swing_video(
+                    input_path=_input_path,
+                    output_path=_output_path,
+                    show_angles=show_angles,
+                    show_body=show_body,
+                    max_duration_sec=max_duration_sec,
+                )
+                return _output_filename, _stats
+            finally:
+                if _scaled:
+                    try:
+                        os.unlink(_input_path)
+                    except Exception:
+                        pass
+
+        loop = asyncio.get_event_loop()
+        async with _get_semaphore():
+            try:
+                output_filename, stats = await asyncio.wait_for(
+                    loop.run_in_executor(_executor, _run_golf_analysis),
+                    timeout=PROCESSING_TIMEOUT_SEC,
+                )
+            except asyncio.TimeoutError:
+                raise HTTPException(status_code=504, detail="Processing timeout")
+
+        video_url = f"/download/{output_filename}"
+        avg_angles = PoseAngles(**stats["average_angles"]) if stats.get("average_angles") else None
+        skeleton_frames_models = _build_skeleton_frames(stats)
+        background_tasks.add_task(cleanup_old_files, OUTPUT_DIR, 1.0)
+
+        # Build swing phases
+        phases_models = [
+            GolfSwingPhase(
+                name=p["name"],
+                start_frame=p["start_frame"],
+                end_frame=p["end_frame"],
+                duration_ms=p["duration_ms"],
+            )
+            for p in stats.get("phases", [])
+        ]
+
+        # Build swing angles
+        sa = stats.get("swing_angles", {})
+        swing_angles_model = GolfSwingAngles(
+            spine_angle_address=sa.get("spine_angle_address"),
+            knee_flex_address=sa.get("knee_flex_address"),
+            shoulder_turn_top=sa.get("shoulder_turn_top"),
+            hip_turn_top=sa.get("hip_turn_top"),
+            left_arm_angle_top=sa.get("left_arm_angle_top"),
+            spine_angle_impact=sa.get("spine_angle_impact"),
+            hip_turn_impact=sa.get("hip_turn_impact"),
+            x_factor=sa.get("x_factor"),
+        ) if sa else None
+
+        # Build swing metrics
+        sm = stats.get("swing_metrics", {})
+        swing_metrics_model = GolfSwingMetrics(
+            tempo_ratio=sm.get("tempo_ratio"),
+            backswing_duration_ms=sm.get("backswing_duration_ms"),
+            downswing_duration_ms=sm.get("downswing_duration_ms"),
+            total_swing_duration_ms=sm.get("total_swing_duration_ms"),
+            balance_score=sm.get("balance_score"),
+            hand_path_consistency=sm.get("hand_path_consistency"),
+        ) if sm else None
+
+        # AI analysis (optional)
+        ai_result = await _run_ai_analysis(
+            stats, request.enable_ai, request.language, video_to_process,
+        )
+
+        # Upload processed video to B2 if a presigned PUT URL was provided
+        b2_uploaded: Optional[bool] = None
+        if request.result_upload_url:
+            output_path = str(OUTPUT_DIR / output_filename)
+            b2_uploaded = await upload_result_to_b2(output_path, request.result_upload_url)
+            if b2_uploaded:
+                video_url = request.result_upload_url.split("?")[0]
+
+        # Delete input video from B2 to free storage (fire-and-forget)
+        background_tasks.add_task(delete_video_from_b2, request.video_url)
+
+        return GolfAnalysisResponse(
+            success=True,
+            message=f"Golf swing analysis complete! Swing {'detected ✓' if stats.get('swing_detected') else 'not detected ✗'}, Pose: {stats['pose_detection_rate']:.0f}%",
+            video_url=video_url,
+            video_uploaded_to_b2=b2_uploaded,
+            swing_detected=stats.get("swing_detected", False),
+            phases=phases_models,
+            swing_angles=swing_angles_model,
+            swing_metrics=swing_metrics_model,
             frames_processed=stats["frames_processed"],
             frames_with_pose=stats["frames_with_pose"],
             pose_detection_rate=stats["pose_detection_rate"],

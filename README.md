@@ -16,6 +16,7 @@ API de análise de vídeos de fitness com **tracking de barra** e **pose estimat
 | **Health Check** | https://barbell-path-tracker-production.up.railway.app/health |
 | **Guia Integração Mobile** | [MOBILE_INTEGRATION_GUIDE.md](./MOBILE_INTEGRATION_GUIDE.md) |
 | **Documentação Completa** | [docs/API_DOCUMENTATION.md](./docs/API_DOCUMENTATION.md) |
+| **⛳ Golf Swing Analysis** | [docs/GOLF_ANALYSIS.md](./docs/GOLF_ANALYSIS.md) |
 
 ---
 
@@ -26,6 +27,9 @@ API de análise de vídeos de fitness com **tracking de barra** e **pose estimat
 | `GET` | `/health` | Status da API |
 | `POST` | `/analyze/full` | Tracking de barra + pose corporal (vista de perfil) |
 | `POST` | `/analyze/body` | Apenas pose corporal (qualquer ângulo) |
+| `POST` | `/analyze/full/url` | Análise completa via URL presigned (B2) |
+| `POST` | `/analyze/body/url` | Análise corporal via URL presigned (B2) |
+| `POST` | `/analyze/golf/url` | ⛳ Análise de swing de golf via URL ([docs](./docs/GOLF_ANALYSIS.md)) |
 | `GET` | `/download/{filename}` | Download do vídeo processado |
 
 > ⚠️ Os endpoints `/detect` e `/track` da v1 foram **removidos**. Usar `/analyze/full` e `/analyze/body`.

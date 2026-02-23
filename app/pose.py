@@ -1375,3 +1375,489 @@ def process_body_analysis_video(
         "skeleton_frames": skeleton_frames,  # 3D skeleton data for each frame
         "all_angles": all_angles,  # Per-frame angles for AI analysis
     }
+
+
+# ============================================================
+# GOLF SWING ANALYSIS
+# ============================================================
+
+# Golf-specific colors (BGR)
+GOLF_TRAIL_COLOR = (245, 147, 66)       # Blue-ish for hand trail
+GOLF_PHASE_COLOR = (0, 255, 255)        # Yellow for phase labels
+
+# Golf swing phase names
+GOLF_PHASES = ["address", "backswing", "top", "downswing", "impact", "follow_through", "finish"]
+
+
+def _detect_swing_phases(wrist_positions, fps):
+    """
+    Detect golf swing phases from wrist (lead hand) vertical position changes.
+
+    Strategy:
+    - address: relatively stable position at the start
+    - backswing: wrist moves upward (y decreases)
+    - top: highest point reached (min y)
+    - downswing: wrist moves downward quickly (y increases)
+    - impact: wrist returns near address height (roughly)
+    - follow_through: wrist continues upward after impact
+    - finish: wrist stabilises at the end
+
+    Returns list of phase dicts: {name, start_frame, end_frame, duration_ms}
+    """
+    if len(wrist_positions) < 10:
+        return []
+
+    # Smooth the y-positions with a moving average
+    n = len(wrist_positions)
+    window = max(3, int(fps * 0.1))  # ~100ms window
+    smoothed = []
+    for i in range(n):
+        lo = max(0, i - window // 2)
+        hi = min(n, i + window // 2 + 1)
+        vals = [p[1] for p in wrist_positions[lo:hi] if p is not None]
+        smoothed.append(sum(vals) / len(vals) if vals else 0)
+
+    # Find the frame with minimum y (top of backswing = highest point)
+    top_frame = min(range(n), key=lambda i: smoothed[i])
+
+    # Find the frame with maximum y after top (impact area)
+    post_top = smoothed[top_frame:]
+    if len(post_top) < 3:
+        return []
+    impact_offset = max(range(len(post_top)), key=lambda i: post_top[i])
+    impact_frame = top_frame + impact_offset
+
+    # Clamp to sensible ranges
+    if top_frame < 3 or impact_frame >= n - 2:
+        return []
+
+    # Build phases
+    ms_per_frame = 1000.0 / fps if fps > 0 else 33.33
+
+    # Address: first frames until significant upward movement starts
+    address_end = 0
+    baseline_y = smoothed[0]
+    threshold = abs(smoothed[0] - smoothed[top_frame]) * 0.1
+    for i in range(1, top_frame):
+        if abs(smoothed[i] - baseline_y) > threshold:
+            address_end = max(i - 1, 0)
+            break
+    else:
+        address_end = max(top_frame // 4, 1)
+
+    backswing_start = address_end + 1
+    downswing_start = top_frame + 1
+
+    # Follow-through: after impact, wrist goes up again
+    follow_start = impact_frame + 1 if impact_frame + 1 < n else impact_frame
+    finish_start = min(follow_start + int(fps * 0.5), n - 1)  # ~0.5s after follow-through starts
+
+    phases = []
+    phase_ranges = [
+        ("address",        0,               address_end),
+        ("backswing",      backswing_start,  top_frame),
+        ("top",            top_frame,        top_frame),      # single frame
+        ("downswing",      downswing_start,  impact_frame),
+        ("impact",         impact_frame,     impact_frame),   # single frame
+        ("follow_through", follow_start,     finish_start),
+        ("finish",         finish_start,     n - 1),
+    ]
+
+    for name, sf, ef in phase_ranges:
+        if sf > ef:
+            continue
+        phases.append({
+            "name": name,
+            "start_frame": sf,
+            "end_frame": ef,
+            "duration_ms": round((ef - sf + 1) * ms_per_frame, 1),
+        })
+
+    return phases
+
+
+def _compute_golf_metrics(phases, wrist_positions, hip_center_positions, fps):
+    """Compute swing metrics from detected phases."""
+    metrics = {}
+
+    phase_map = {p["name"]: p for p in phases}
+
+    # Tempo ratio
+    bs = phase_map.get("backswing")
+    ds = phase_map.get("downswing")
+    if bs and ds and ds["duration_ms"] > 0:
+        metrics["backswing_duration_ms"] = bs["duration_ms"]
+        metrics["downswing_duration_ms"] = ds["duration_ms"]
+        metrics["tempo_ratio"] = round(bs["duration_ms"] / ds["duration_ms"], 2)
+
+    # Total swing time
+    if phases:
+        total_ms = sum(p["duration_ms"] for p in phases)
+        metrics["total_swing_duration_ms"] = round(total_ms, 1)
+
+    # Balance score — based on hip centre horizontal stability
+    if hip_center_positions and len(hip_center_positions) > 5:
+        xs = [p[0] for p in hip_center_positions if p is not None]
+        if xs:
+            import statistics
+            mean_x = statistics.mean(xs)
+            std_x = statistics.stdev(xs) if len(xs) > 1 else 0
+            # Lower std = better balance. Normalise to 0-10 scale.
+            balance = max(0, min(10, 10 - (std_x - 5) * (10 / 45)))
+            metrics["balance_score"] = round(balance, 1)
+
+    # Hand path consistency — how smooth the wrist trajectory is
+    if wrist_positions and len(wrist_positions) > 10:
+        import math
+        diffs = []
+        for i in range(1, len(wrist_positions)):
+            p0 = wrist_positions[i - 1]
+            p1 = wrist_positions[i]
+            if p0 and p1:
+                d = math.sqrt((p1[0] - p0[0]) ** 2 + (p1[1] - p0[1]) ** 2)
+                diffs.append(d)
+        if diffs and len(diffs) > 1:
+            import statistics
+            mean_d = statistics.mean(diffs)
+            std_d = statistics.stdev(diffs)
+            cv = std_d / mean_d if mean_d > 0 else 1
+            # Lower CV = smoother. cv<0.3 → 10, cv>1.5 → 0
+            consistency = max(0, min(10, 10 - (cv - 0.3) * (10 / 1.2)))
+            metrics["hand_path_consistency"] = round(consistency, 1)
+
+    return metrics
+
+
+def _measure_swing_angles(landmark_frames, phases, width, height):
+    """
+    Measure key golf swing angles at critical phases.
+    landmark_frames: list of Landmark lists per frame.
+    """
+    angles = {}
+    phase_map = {p["name"]: p for p in phases}
+
+    def _get_lm(frame_idx, name):
+        if frame_idx >= len(landmark_frames):
+            return None
+        lm_list = landmark_frames[frame_idx]
+        for lm in lm_list:
+            if lm.name == name and lm.visibility > 0.3:
+                return lm
+        return None
+
+    def _spine_angle(frame_idx):
+        sh = _get_lm(frame_idx, "left_shoulder") or _get_lm(frame_idx, "right_shoulder")
+        hp = _get_lm(frame_idx, "left_hip") or _get_lm(frame_idx, "right_hip")
+        kn = _get_lm(frame_idx, "left_knee") or _get_lm(frame_idx, "right_knee")
+        if sh and hp and kn:
+            return round(calculate_angle(sh, hp, kn), 1)
+        return None
+
+    def _knee_flex(frame_idx):
+        hp = _get_lm(frame_idx, "left_hip") or _get_lm(frame_idx, "right_hip")
+        kn = _get_lm(frame_idx, "left_knee") or _get_lm(frame_idx, "right_knee")
+        ak = _get_lm(frame_idx, "left_ankle") or _get_lm(frame_idx, "right_ankle")
+        if hp and kn and ak:
+            return round(calculate_angle(hp, kn, ak), 1)
+        return None
+
+    def _lead_arm_angle(frame_idx):
+        sh = _get_lm(frame_idx, "left_shoulder")
+        el = _get_lm(frame_idx, "left_elbow")
+        wr = _get_lm(frame_idx, "left_wrist")
+        if sh and el and wr:
+            return round(calculate_angle(sh, el, wr), 1)
+        return None
+
+    def _shoulder_turn(frame_idx):
+        ls = _get_lm(frame_idx, "left_shoulder")
+        rs = _get_lm(frame_idx, "right_shoulder")
+        if ls and rs:
+            return abs(rs.pixel_x - ls.pixel_x)
+        return None
+
+    def _hip_turn(frame_idx):
+        lh = _get_lm(frame_idx, "left_hip")
+        rh = _get_lm(frame_idx, "right_hip")
+        if lh and rh:
+            return abs(rh.pixel_x - lh.pixel_x)
+        return None
+
+    # Address angles
+    addr = phase_map.get("address")
+    if addr:
+        f = addr["start_frame"]
+        angles["spine_angle_address"] = _spine_angle(f)
+        angles["knee_flex_address"] = _knee_flex(f)
+        addr_shoulder_dx = _shoulder_turn(f)
+        addr_hip_dx = _hip_turn(f)
+    else:
+        addr_shoulder_dx = None
+        addr_hip_dx = None
+
+    # Top of backswing angles
+    top = phase_map.get("top")
+    if top:
+        f = top["start_frame"]
+        angles["left_arm_angle_top"] = _lead_arm_angle(f)
+
+        top_s_dx = _shoulder_turn(f)
+        top_h_dx = _hip_turn(f)
+
+        if addr_shoulder_dx and top_s_dx and addr_shoulder_dx > 0:
+            import math
+            ratio = top_s_dx / addr_shoulder_dx
+            ratio = max(-1, min(1, ratio))
+            shoulder_deg = round(math.degrees(math.acos(ratio)), 1)
+            angles["shoulder_turn_top"] = shoulder_deg
+        if addr_hip_dx and top_h_dx and addr_hip_dx > 0:
+            import math
+            ratio = top_h_dx / addr_hip_dx
+            ratio = max(-1, min(1, ratio))
+            hip_deg = round(math.degrees(math.acos(ratio)), 1)
+            angles["hip_turn_top"] = hip_deg
+
+        if angles.get("shoulder_turn_top") and angles.get("hip_turn_top"):
+            angles["x_factor"] = round(angles["shoulder_turn_top"] - angles["hip_turn_top"], 1)
+
+    # Impact angles
+    imp = phase_map.get("impact")
+    if imp:
+        f = imp["start_frame"]
+        angles["spine_angle_impact"] = _spine_angle(f)
+        imp_h_dx = _hip_turn(f)
+        if addr_hip_dx and imp_h_dx and addr_hip_dx > 0:
+            import math
+            ratio = imp_h_dx / addr_hip_dx
+            ratio = max(-1, min(1, ratio))
+            angles["hip_turn_impact"] = round(math.degrees(math.acos(ratio)), 1)
+
+    return angles
+
+
+def _draw_hand_trail(output, wrist_positions, current_frame):
+    """Draw the wrist trail (hand path arc) on the frame."""
+    trail = []
+    for i in range(max(0, current_frame - 60), current_frame + 1):
+        if i < len(wrist_positions) and wrist_positions[i] is not None:
+            trail.append(wrist_positions[i])
+
+    if len(trail) >= 2:
+        # Glow
+        for i in range(len(trail) - 1):
+            cv2.line(output, trail[i], trail[i + 1], (30, 75, 130), 5, cv2.LINE_AA)
+        # Main line (golden Athlifyr)
+        for i in range(len(trail) - 1):
+            cv2.line(output, trail[i], trail[i + 1], ATHLIFYR_COLOR_BGR, 2, cv2.LINE_AA)
+
+    # Current wrist dot
+    if current_frame < len(wrist_positions) and wrist_positions[current_frame] is not None:
+        pt = wrist_positions[current_frame]
+        cv2.circle(output, pt, 8, (255, 255, 255), -1, cv2.LINE_AA)
+        cv2.circle(output, pt, 5, ATHLIFYR_COLOR_BGR, -1, cv2.LINE_AA)
+
+
+def _draw_phase_label(output, phase_name, width, height):
+    """Draw the current swing phase as a label on the frame."""
+    label = phase_name.upper().replace("_", " ")
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    scale = 1.0
+    thickness = 2
+    (tw, th), _ = cv2.getTextSize(label, font, scale, thickness)
+
+    x = 20
+    y = 50
+    cv2.rectangle(output, (x - 5, y - th - 10), (x + tw + 10, y + 10), (0, 0, 0), -1)
+    cv2.putText(output, label, (x, y), font, scale, GOLF_PHASE_COLOR, thickness, cv2.LINE_AA)
+
+
+def process_golf_swing_video(
+    input_path: str,
+    output_path: str,
+    show_angles: bool = True,
+    show_body: bool = True,
+    max_duration_sec: float = 30.0,
+) -> Dict[str, Any]:
+    """
+    Process a golf swing video with pose estimation, phase detection,
+    angle measurement, and hand-path visualisation.
+
+    Args:
+        input_path: Path to input video
+        output_path: Path to output video
+        show_angles: Whether to show angle values on video
+        show_body: Whether to draw body skeleton on video
+        max_duration_sec: Maximum video duration to process
+
+    Returns:
+        Dictionary with processing stats, phases, angles and metrics
+    """
+    cap = cv2.VideoCapture(input_path)
+    if not cap.isOpened():
+        raise ValueError("Could not open video file")
+
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+    max_frames = int(max_duration_sec * fps)
+    frames_to_process = min(total_frames, max_frames)
+
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    out = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
+
+    # ---------- collection buffers ----------
+    frames_processed = 0
+    frames_with_pose = 0
+    all_angles: list = []
+    skeleton_frames: list = []
+    landmark_frames: list = []            # list of Landmark lists per frame
+    wrist_positions: list = []            # (x, y) | None per frame (lead hand)
+    hip_center_positions: list = []       # (x, y) | None per frame
+    raw_frames: list = []                 # keep frames for 2nd pass draw
+
+    # ======== PASS 1 — pose estimation + data collection ========
+    with mp_pose.Pose(
+        static_image_mode=False,
+        model_complexity=1,
+        smooth_landmarks=True,
+        enable_segmentation=False,
+        min_detection_confidence=0.3,
+        min_tracking_confidence=0.3,
+    ) as pose:
+        while frames_processed < frames_to_process:
+            ret, frame = cap.read()
+            if not ret:
+                break
+
+            raw_frames.append(frame.copy())
+            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            results = pose.process(rgb_frame)
+
+            if results.pose_landmarks:
+                frames_with_pose += 1
+
+                all_landmarks = extract_all_landmarks_3d(results, width, height)
+                landmark_dict = {lm.name: lm for lm in all_landmarks}
+                landmark_frames.append(all_landmarks)
+
+                # --- wrist position (lead hand = left for right-handed golfer) ---
+                lw = landmark_dict.get("left_wrist")
+                rw = landmark_dict.get("right_wrist")
+                wrist = lw if (lw and lw.visibility > 0.3) else rw
+                if wrist and wrist.visibility > 0.3:
+                    wrist_positions.append((wrist.pixel_x, wrist.pixel_y))
+                else:
+                    wrist_positions.append(None)
+
+                # --- hip centre ---
+                lh = landmark_dict.get("left_hip")
+                rh = landmark_dict.get("right_hip")
+                if lh and rh and lh.visibility > 0.3 and rh.visibility > 0.3:
+                    hip_center_positions.append(((lh.pixel_x + rh.pixel_x) // 2, (lh.pixel_y + rh.pixel_y) // 2))
+                else:
+                    hip_center_positions.append(None)
+
+                # --- standard body angles ---
+                angles = {}
+                if all(landmark_dict.get(k) for k in ["left_shoulder", "left_elbow", "left_wrist"]):
+                    angles["left_elbow"] = calculate_angle(
+                        landmark_dict["left_shoulder"], landmark_dict["left_elbow"], landmark_dict["left_wrist"])
+                if all(landmark_dict.get(k) for k in ["right_shoulder", "right_elbow", "right_wrist"]):
+                    angles["right_elbow"] = calculate_angle(
+                        landmark_dict["right_shoulder"], landmark_dict["right_elbow"], landmark_dict["right_wrist"])
+                if all(landmark_dict.get(k) for k in ["left_hip", "left_knee", "left_ankle"]):
+                    angles["left_knee"] = calculate_angle(
+                        landmark_dict["left_hip"], landmark_dict["left_knee"], landmark_dict["left_ankle"])
+                if all(landmark_dict.get(k) for k in ["right_hip", "right_knee", "right_ankle"]):
+                    angles["right_knee"] = calculate_angle(
+                        landmark_dict["right_hip"], landmark_dict["right_knee"], landmark_dict["right_ankle"])
+                if all(landmark_dict.get(k) for k in ["left_shoulder", "left_hip", "left_knee"]):
+                    angles["back_angle"] = calculate_angle(
+                        landmark_dict["left_shoulder"], landmark_dict["left_hip"], landmark_dict["left_knee"])
+                all_angles.append(angles)
+
+                # Skeleton 3D data
+                full_pose = PoseResult(detected=True, landmarks=all_landmarks, angles=angles,
+                                       frame_width=width, frame_height=height)
+                skeleton_frames.append(full_pose.to_skeleton_3d())
+            else:
+                landmark_frames.append([])
+                wrist_positions.append(None)
+                hip_center_positions.append(None)
+                all_angles.append({})
+                skeleton_frames.append({"landmarks": [], "bones": [], "frame_width": width, "frame_height": height})
+
+            frames_processed += 1
+
+    cap.release()
+
+    # ======== Phase detection & metrics ========
+    phases = _detect_swing_phases(wrist_positions, fps)
+    swing_detected = len(phases) >= 3
+
+    golf_metrics = _compute_golf_metrics(phases, wrist_positions, hip_center_positions, fps)
+    swing_angles = _measure_swing_angles(landmark_frames, phases, width, height) if swing_detected else {}
+
+    # Build phase lookup for frame → phase name
+    phase_for_frame = [None] * frames_processed
+    for p in phases:
+        for f in range(p["start_frame"], min(p["end_frame"] + 1, frames_processed)):
+            phase_for_frame[f] = p["name"]
+
+    # ======== PASS 2 — render output video ========
+    for i, frame in enumerate(raw_frames):
+        output_frame = frame.copy()
+
+        # Draw body skeleton
+        if show_body and i < len(landmark_frames) and landmark_frames[i]:
+            key_lm = [lm for lm in landmark_frames[i] if lm.name in KEY_LANDMARKS]
+            pr = PoseResult(detected=True, landmarks=key_lm,
+                            angles=all_angles[i] if i < len(all_angles) else {},
+                            frame_width=width, frame_height=height)
+            output_frame = draw_full_body_skeleton(output_frame, pr, draw_angles=show_angles)
+
+        # Draw hand trail (golden arc)
+        _draw_hand_trail(output_frame, wrist_positions, i)
+
+        # Draw phase label
+        if phase_for_frame[i]:
+            _draw_phase_label(output_frame, phase_for_frame[i], width, height)
+
+        # Watermark
+        draw_watermark(output_frame)
+
+        out.write(output_frame)
+
+    out.release()
+
+    # Re-encode
+    reencode_h264(output_path, output_path)
+
+    # Average angles
+    avg_angles = {}
+    if all_angles:
+        angle_keys = set()
+        for a in all_angles:
+            angle_keys.update(a.keys())
+        for key in angle_keys:
+            values = [a[key] for a in all_angles if key in a]
+            if values:
+                avg_angles[key] = round(sum(values) / len(values), 1)
+
+    return {
+        "frames_processed": frames_processed,
+        "frames_with_pose": frames_with_pose,
+        "pose_detection_rate": round(frames_with_pose / frames_processed * 100, 1) if frames_processed > 0 else 0,
+        "average_angles": avg_angles,
+        "fps": fps,
+        "duration_sec": round(frames_processed / fps, 2) if fps > 0 else 0,
+        "skeleton_frames": skeleton_frames,
+        "all_angles": all_angles,
+        # Golf-specific
+        "swing_detected": swing_detected,
+        "phases": phases,
+        "swing_angles": swing_angles,
+        "swing_metrics": golf_metrics,
+    }

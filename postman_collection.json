@@ -1,8 +1,8 @@
 ﻿{
   "info": {
     "_postman_id": "athlifyr-api-v2",
-    "name": "Athlifyr Video Analysis API v2.3",
-    "description": "API para análise de vídeos de fitness com tracking de barra, pose estimation e análise AI.\n\nv2.3 — seed_x/seed_y normalizados (0–1), result_upload_url para PUT do vídeo processado para B2.\nv2.2 — Novos endpoints URL-based (/analyze/full/url e /analyze/body/url) para fluxo Backblaze B2.\nv2.1 — Adicionados parâmetros enable_ai e language para análise inteligente com OpenAI GPT.",
+    "name": "Athlifyr Video Analysis API v2.4",
+    "description": "API para análise de vídeos de fitness com tracking de barra, pose estimation e análise AI.\n\nv2.4 — Novo endpoint /analyze/golf/url para análise de swing de golf.\nv2.3 — seed_x/seed_y normalizados (0–1), result_upload_url para PUT do vídeo processado para B2.\nv2.2 — Novos endpoints URL-based (/analyze/full/url e /analyze/body/url) para fluxo Backblaze B2.\nv2.1 — Adicionados parâmetros enable_ai e language para análise inteligente com OpenAI GPT.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -358,6 +358,72 @@
               "path": ["analyze", "body", "url"]
             },
             "description": "Teste de transcode WebM → MP4 via URL. Substituir test_video_url por uma URL de ficheiro .webm."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analyze Golf (URL)",
+      "description": "⛳ Análise de swing de golf via URL presigned (Backblaze B2).\nDetecta fases do swing, ângulos-chave, métricas de tempo e equilíbrio.\nEndpoint: POST /analyze/golf/url",
+      "item": [
+        {
+          "name": "Analyze Golf URL - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"show_body\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"result_upload_url\": null\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/golf/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "golf", "url"]
+            },
+            "description": "Análise de swing de golf via URL (sem AI). Retorna fases, ângulos e métricas do swing."
+          }
+        },
+        {
+          "name": "Analyze Golf URL + AI (PT) - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"show_body\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": true,\n  \"language\": \"pt\",\n  \"result_upload_url\": null\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/golf/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "golf", "url"]
+            },
+            "description": "Análise de swing de golf via URL COM AI em Português."
+          }
+        },
+        {
+          "name": "Analyze Golf URL + Trim - Railway",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"{{test_video_url}}\",\n  \"content_type\": \"video/mp4\",\n  \"show_angles\": true,\n  \"show_body\": true,\n  \"max_duration_sec\": 30,\n  \"enable_ai\": false,\n  \"language\": \"en\",\n  \"trim_start_sec\": 1.0,\n  \"trim_end_sec\": 5.0,\n  \"result_upload_url\": null\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{railway_url}}/analyze/golf/url",
+              "host": ["{{railway_url}}"],
+              "path": ["analyze", "golf", "url"]
+            },
+            "description": "Análise de swing de golf via URL com trim (corta entre 1s e 5s)."
           }
         }
       ]
